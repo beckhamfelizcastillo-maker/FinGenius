@@ -67,3 +67,45 @@ Rutas bajo `/api/identidad`:
 - **Al verificar:** se guarda `verificado_en`, el usuario pasa a `pendiente_mfa` y se audita. No se abre sesión.
 
 Pendiente de decidir: comprobar las contraseñas contra listas filtradas exige un servicio externo o una lista local.
+
+## Diseño de I2 a I7
+
+Cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, con valores opacos de 32 bytes guardados como SHA-256:
+
+| Cookie | Respaldo | Duración |
+|---|---|---|
+| `__Host-fg_desafio` | `token_acceso` `mfa_alta` o `mfa_login` | 15 o 5 minutos |
+| `__Host-fg_sesion` | `sesion` | 15 minutos sin uso; 12 horas como máximo |
+| `__Host-fg_dispositivo` | Data Protection: usuario, sesión de referencia y `version_credencial` | 30 días |
+
+| Ruta | Entrada | Respuesta |
+|---|---|---|
+| `POST /login` | correo, contraseña | `200` con `siguientePaso`: `verificar_correo`, `configurar_mfa`, `resolver_mfa` o `sesion_abierta`; `401`; `423`; `429` |
+| `POST /mfa/configurar` | cookie de desafío `mfa_alta` | `200` con secreto y URI `otpauth`; `401` |
+| `POST /mfa/confirmar` | cookie, código | `200` con 10 códigos de respaldo y sesión abierta; `400`; `401`; `429` |
+| `POST /mfa/verificar` | cookie, código o código de respaldo, confiarDispositivo | `204`; `400` con intentos restantes; `401`; `423`; `429` |
+| `GET /sesion` | cookie de sesión | `200` con nombre, correo, plan, idioma y tema; `401` |
+| `POST /logout` | cookie de sesión | `204` siempre |
+| `POST /recuperacion` | correo | `202` siempre igual; `400`; `429` |
+| `POST /recuperacion/confirmar` | token, contraseña, confirmación | `204`; `400`; `429` |
+| `GET /google/iniciar`, callback | intención, aceptación de términos | redirección a rutas locales fijas; `503` si está desactivado |
+
+- **I2, TOTP.** Secreto de 20 bytes cifrado con Data Protection. Se acepta el paso actual y uno a cada lado. Cada paso
+  usado inserta `totp_usado`. Los códigos de respaldo se muestran una vez y se guardan como hash dentro de
+  `respaldo_cifrado`; al usar uno se elimina de la lista. Volver a configurar solo es posible mientras no esté verificado.
+- **I3, acceso.** El `401` no distingue correo inexistente de contraseña incorrecta y siempre calcula un hash. El `423`
+  solo se devuelve a quien acreditó la contraseña. El contador vuelve a cero al completar el acceso. La actividad se
+  guarda como mucho una vez por minuto. Las peticiones que cambian estado exigen JSON y un `Origin` permitido.
+- **I4, dispositivo.** «Confiar 30 días» omite el MFA si la cookie, la sesión de referencia y `version_credencial`
+  coinciden; nunca omite la contraseña. Un dispositivo sin cookie válida genera un aviso por correo tras entrar.
+- **I5, bloqueo.** Tres fallos seguidos de contraseña o MFA fijan `bloqueado_en`, avisan por correo y se auditan. No cierra
+  sesiones abiertas, para que un tercero no pueda expulsar al dueño. Hasta que exista el módulo de administración, se
+  desbloquea con un comando de operador del Worker que exige motivo y queda auditado.
+- **I6, recuperación.** El Worker genera el token y envía `{origen web}/recuperar#token=…`; el fragmento no llega a logs ni
+  a cabeceras. Al confirmar: consume el token, cambia el hash, revoca sesiones y confianza, sube `version_credencial`,
+  invalida desafíos y enlaces, audita y avisa. No desbloquea. Una cuenta solo de Google recibe un correo que lo explica.
+- **I7, Google.** OpenID Connect con código y PKCE. Exige `email_verified`. Si el correo ya tiene cuenta local no la une. El
+  alta requiere haber aceptado los términos y termina en `pendiente_mfa`.
+
+Data Protection debe conservar sus claves: si se pierden, nadie puede usar su TOTP. Fuera de desarrollo, la API no arranca
+sin un almacén de claves configurado.
