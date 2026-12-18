@@ -10,6 +10,11 @@ public sealed class Usuario
     {
         Id = Guid.NewGuid();
         Correo = Validacion.Texto(correo, 254);
+        if (Correo != Correo.Trim())
+        {
+            throw new ArgumentException("El correo no debe tener espacios al inicio ni al final.", nameof(correo));
+        }
+
         if (Correo != Correo.ToLowerInvariant())
         {
             throw new ArgumentException("El correo debe estar en minúsculas.", nameof(correo));

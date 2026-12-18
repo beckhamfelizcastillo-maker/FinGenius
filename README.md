@@ -39,7 +39,7 @@ En PowerShell, introduce las contraseñas que asignaste en `.env` cuando se soli
 function Get-ConexionLocal([string]$rol) {
     $credencial = Get-Credential -UserName $rol -Message "Contraseña local de $rol"
     $cadena = [System.Data.Common.DbConnectionStringBuilder]::new()
-    $cadena.psbase.ConnectionString = 'Host=localhost;Port=5432;Database=fingenius'
+    $cadena.psbase.ConnectionString = 'Host=127.0.0.1;Port=5432;Database=fingenius'
     $cadena['Username'] = $rol
     $cadena['Password'] = $credencial.GetNetworkCredential().Password
     $cadena.psbase.ConnectionString
