@@ -213,7 +213,7 @@ namespace FinGenius.Infrastructure.Migrations
 
                 GRANT SELECT, INSERT, UPDATE ON public.usuario, public.sesion,
                     public.token_acceso, public.configuracion_seguridad TO fingenius_app;
-                GRANT SELECT, INSERT ON public.auditoria TO fingenius_app;
+                GRANT INSERT ON public.auditoria TO fingenius_app;
                 REVOKE ALL ON public.historial_migraciones FROM fingenius_app;
                 """);
         }

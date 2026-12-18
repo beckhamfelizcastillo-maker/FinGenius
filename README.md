@@ -4,15 +4,20 @@ Base técnica de la API y el Worker en .NET 10. Ejecuta los comandos desde la ra
 
 ## Arranque local
 
-Copia la plantilla de configuración y asigna tres contraseñas distintas en `.env`. PostgreSQL usa `POSTGRES_PASSWORD` para inicializar el volumen. El script de `db/init` toma `FINGENIUS_MIGRADOR_PASSWORD` para el dueño del esquema `public` y `FINGENIUS_APP_PASSWORD` para la API. El contenedor ejecuta el script solo al crear un volumen vacío. Si ya tienes un volumen de B1, ejecuta el script una vez tras recrear el contenedor con las variables nuevas mediante `docker compose exec postgres sh /docker-entrypoint-initdb.d/01-roles.sh`.
+Configura tres contraseñas distintas en `.env`. Si conservas el volumen de B1, conserva también su `POSTGRES_PASSWORD` y añade `FINGENIUS_MIGRADOR_PASSWORD` y `FINGENIUS_APP_PASSWORD`. Usa comillas simples alrededor de valores que contengan `$` para que Compose los lea literalmente.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
 ```powershell
 docker compose up -d --wait
+```
+
+En un volumen vacío, PostgreSQL ejecuta `db/init/01-roles.sh` al inicializarse. Para un volumen de B1, ejecuta ahora `docker compose exec postgres sh /docker-entrypoint-initdb.d/01-roles.sh` una sola vez. El script crea ambos roles en una transacción. Configura las conexiones y aplica las migraciones según la sección siguiente antes de iniciar la API.
+
+```powershell
 dotnet restore
 dotnet build --no-restore
 dotnet run --no-build --project src/FinGenius.Api -- --environment Development --urls http://127.0.0.1:5080
@@ -45,8 +50,11 @@ function Get-ConexionLocal([string]$rol) {
     $cadena.psbase.ConnectionString
 }
 
-@{ 'ConnectionStrings:FinGenius' = Get-ConexionLocal 'fingenius_app' } |
-    ConvertTo-Json | dotnet user-secrets set --project src/FinGenius.Api
+& {
+    $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    @{ 'ConnectionStrings:FinGenius' = Get-ConexionLocal 'fingenius_app' } |
+        ConvertTo-Json | dotnet user-secrets set --project src/FinGenius.Api
+}
 
 dotnet tool restore
 $env:FINGENIUS_CONEXION_MIGRADOR = Get-ConexionLocal 'fingenius_migrador'
@@ -57,7 +65,7 @@ try {
 }
 ```
 
-Las migraciones se aplican explícitamente con el rol migrador. La API usa el rol de aplicación.
+Aplica las migraciones con `fingenius_migrador`, dueño del esquema `public`. Cada migración que cree tablas debe conceder a `fingenius_app` los permisos que necesite sobre ellas. En B2 son lectura, inserción y actualización en las cuatro tablas operativas, y solo inserción en `auditoria`. El historial de migraciones es de uso exclusivo del migrador y del administrador.
 
 ## Verificación
 

@@ -5,7 +5,11 @@ internal static class Validacion
     public static string Texto(string valor, int maximo)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(valor);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(valor.Length, maximo);
+        if (valor.Length > maximo)
+        {
+            // PostgreSQL cuenta caracteres Unicode al aplicar el límite de varchar.
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(valor.EnumerateRunes().Take(maximo + 1).Count(), maximo);
+        }
         return valor;
     }
 
