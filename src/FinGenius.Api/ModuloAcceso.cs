@@ -81,6 +81,7 @@ internal static class ModuloAcceso
             Cookies.Quitar(contexto, Cookies.Sesion);
             return Results.NoContent();
         })
+            .DisableRateLimiting()
             .WithSummary("Cierra la sesión. No olvida el dispositivo de confianza.").Produces(204);
     }
 

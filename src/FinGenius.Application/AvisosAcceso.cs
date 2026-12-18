@@ -12,19 +12,21 @@ public sealed class EnviarAvisosAcceso(IPersistenciaAcceso datos, IProveedorCorr
     public Task Desbloqueo(Guid usuario, CancellationToken ct) => Enviar(usuario, "Tu cuenta de FinGenius está desbloqueada",
         "Soporte desbloqueó tu cuenta. Si no lo pediste, cambia tu contraseña.", ct);
 
-    public Task DispositivoNuevo(Guid usuario, Guid sesion, CancellationToken ct) => datos.EnTransaccion(async () =>
+    public async Task DispositivoNuevo(Guid usuario, Guid sesion, CancellationToken ct)
     {
-        // El trabajo puede empezar antes del commit que crea la sesión: bloquear al usuario lo hace esperar.
-        if (await datos.PorIdBloqueado(usuario, ct) is not null && await datos.SesionPorId(usuario, sesion, ct) is { } s)
+        // Esperar al commit de la sesión, pero liberar el bloqueo antes de contactar al servidor SMTP.
+        var referencia = await datos.EnTransaccion(async () => await datos.PorIdBloqueado(usuario, ct) is null
+            ? null : await datos.SesionPorId(usuario, sesion, ct), ct);
+        if (referencia is null)
         {
-            var momento = s.Inicio.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            var equipo = s.Navegador is null ? s.Dispositivo : $"{s.Navegador} en {s.Dispositivo}";
-            await Enviar(usuario, "Nuevo inicio de sesión en FinGenius",
-                $"Se inició sesión desde un dispositivo nuevo: {equipo}, {momento} UTC. Si no fuiste tú, cambia tu contraseña.", ct);
+            return;
         }
 
-        return true;
-    }, ct);
+        var momento = referencia.Inicio.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        var equipo = referencia.Navegador is null ? referencia.Dispositivo : $"{referencia.Navegador} en {referencia.Dispositivo}";
+        await Enviar(usuario, "Nuevo inicio de sesión en FinGenius",
+            $"Se inició sesión desde un dispositivo nuevo: {equipo}, {momento} UTC. Si no fuiste tú, cambia tu contraseña.", ct);
+    }
 
     private async Task Enviar(Guid id, string asunto, string texto, CancellationToken ct)
     {

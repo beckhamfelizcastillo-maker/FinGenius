@@ -13,6 +13,8 @@ public interface IPersistenciaAcceso : IPersistenciaRegistro
     Task InvalidarTokens(Guid usuario, TipoToken[] tipos, DateTimeOffset ahora, CancellationToken ct);
     Task<Sesion?> SesionPorId(Guid usuario, Guid sesion, CancellationToken ct);
     Task<(Sesion Sesion, Usuario Usuario)?> SesionPorHash(string hash, CancellationToken ct);
+    Task<bool> ActualizarActividad(Guid sesion, DateTimeOffset anterior, DateTimeOffset ahora, CancellationToken ct);
+    Task RevocarSesion(string hash, DateTimeOffset ahora, CancellationToken ct);
     void Agregar(ConfiguracionSeguridad configuracion);
     void Agregar(Sesion sesion);
 }

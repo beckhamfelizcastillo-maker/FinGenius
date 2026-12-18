@@ -22,20 +22,14 @@ public sealed class HashContrasena : IHashContrasena
 
     public bool Verificar(string contrasena, string? hash)
     {
-        if (hash is null)
-        {
-            _ = Derivar(contrasena, new byte[16]);
-            return false;
-        }
-
-        var campos = hash.Split('$');
-        if (campos.Length != 5 || !hash.StartsWith(Formato + "$", StringComparison.Ordinal))
-            return false;
-        Span<byte> sal = stackalloc byte[16];
+        var campos = hash?.Split('$');
+        var sal = new byte[16];
         Span<byte> esperado = stackalloc byte[32];
-        return Convert.TryFromBase64String(campos[3], sal, out var n) && n == sal.Length
-            && Convert.TryFromBase64String(campos[4], esperado, out n) && n == esperado.Length
-            && CryptographicOperations.FixedTimeEquals(esperado, Derivar(contrasena, sal.ToArray()));
+        var valido = campos is { Length: 5 } && hash!.StartsWith(Formato + "$", StringComparison.Ordinal)
+            && Convert.TryFromBase64String(campos[3], sal, out var n) && n == sal.Length
+            && Convert.TryFromBase64String(campos[4], esperado, out n) && n == esperado.Length;
+        var calculado = Derivar(contrasena, sal);
+        return valido && CryptographicOperations.FixedTimeEquals(esperado, calculado);
     }
 }
 

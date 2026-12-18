@@ -28,6 +28,32 @@ public class ApiTests(FabricaApi fabrica) : IClassFixture<FabricaApi>
     }
 
     [Theory]
+    [InlineData(false, "application/json", HttpStatusCode.Forbidden)]
+    [InlineData(true, "text/plain", HttpStatusCode.UnsupportedMediaType)]
+    public async Task Logout_exige_origen_y_json(bool origen, string tipo, HttpStatusCode esperado)
+    {
+        using var cliente = fabrica.CreateClient();
+        if (origen)
+        {
+            cliente.DefaultRequestHeaders.Add("Origin", cliente.BaseAddress!.GetLeftPart(UriPartial.Authority));
+        }
+
+        using var contenido = new StringContent("{}", System.Text.Encoding.UTF8, tipo);
+        using var respuesta = await cliente.PostAsync("/api/identidad/logout", contenido, TestContext.Current.CancellationToken);
+        Assert.Equal(esperado, respuesta.StatusCode);
+        Assert.True(respuesta.Headers.CacheControl?.NoStore);
+    }
+
+    [Fact]
+    public async Task Sesion_ausente_tambien_prohibe_cache()
+    {
+        using var cliente = fabrica.CreateClient();
+        using var respuesta = await cliente.GetAsync("/api/identidad/sesion", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, respuesta.StatusCode);
+        Assert.True(respuesta.Headers.CacheControl?.NoStore);
+    }
+
+    [Theory]
     [InlineData("Development", HttpStatusCode.OK)]
     [InlineData("Production", HttpStatusCode.NotFound)]
     public async Task OpenApi_solo_esta_disponible_en_desarrollo(string entorno, HttpStatusCode estado)
@@ -47,6 +73,7 @@ public class ApiTests(FabricaApi fabrica) : IClassFixture<FabricaApi>
     [Theory]
     [InlineData("/pruebas/fallo", HttpStatusCode.InternalServerError, "Development")]
     [InlineData("/pruebas/fallo", HttpStatusCode.InternalServerError, "Production")]
+    [InlineData("/pruebas/llavero", HttpStatusCode.ServiceUnavailable, "Production")]
     [InlineData("/inexistente", HttpStatusCode.NotFound, "Production")]
     public async Task Errores_devuelven_problem_details(string ruta, HttpStatusCode estado, string entorno)
     {
@@ -91,6 +118,7 @@ public class ApiTests(FabricaApi fabrica) : IClassFixture<FabricaApi>
     public async Task Registro_rechaza_terminos_por_campo_sin_conexion()
     {
         using var cliente = fabrica.CreateClient();
+        cliente.DefaultRequestHeaders.Add("Origin", cliente.BaseAddress!.GetLeftPart(UriPartial.Authority));
         using var respuesta = await cliente.PostAsJsonAsync("/api/identidad/registro", new
         {
             nombre = "Ana",
@@ -110,8 +138,14 @@ public class ApiTests(FabricaApi fabrica) : IClassFixture<FabricaApi>
     {
         using var instancia = fabrica.WithWebHostBuilder(_ => { });
         using var cliente = instancia.CreateClient();
+        cliente.DefaultRequestHeaders.Add("Origin", cliente.BaseAddress!.GetLeftPart(UriPartial.Authority));
         var ct = TestContext.Current.CancellationToken;
-        using var grande = await cliente.PostAsJsonAsync("/api/identidad/registro", new { nombre = new string('a', 10000) }, ct);
+        using var solicitud = new HttpRequestMessage(HttpMethod.Post, "/api/identidad/registro")
+        {
+            Content = JsonContent.Create(new { nombre = new string('a', 10000) })
+        };
+        solicitud.Headers.Add("Cookie", "__Host-fg_sesion=obsoleta");
+        using var grande = await cliente.SendAsync(solicitud, ct);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, grande.StatusCode);
         for (int i = 1; i < 20; i++)
         {
@@ -135,6 +169,8 @@ public class ApiTests(FabricaApi fabrica) : IClassFixture<FabricaApi>
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             next(app);
+            app.Map("/pruebas/llavero", rama => rama.Run(_ =>
+                throw new System.Security.Cryptography.CryptographicException("mensaje interno")));
             app.Map("/pruebas/fallo", rama => rama.Run(_ =>
                 throw new InvalidOperationException("mensaje interno")));
         };

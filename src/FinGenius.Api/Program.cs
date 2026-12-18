@@ -24,6 +24,10 @@ app.Use(async (context, next) =>
 {
     context.Response.OnStarting(() =>
     {
+        if (context.Request.Path.StartsWithSegments("/api/identidad"))
+        {
+            context.Response.Headers.CacheControl = "no-store";
+        }
         context.Response.Headers.XContentTypeOptions = "nosniff";
         context.Response.Headers.XFrameOptions = "DENY";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -31,7 +35,11 @@ app.Use(async (context, next) =>
     });
     await next(context);
 });
-app.UseExceptionHandler();
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    StatusCodeSelector = error => error is System.Security.Cryptography.CryptographicException
+        ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status500InternalServerError
+});
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
@@ -40,9 +48,9 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePages();
 app.UsarProteccionOrigen();
 app.UseRateLimiter();
+app.MapearIdentidad();
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapearIdentidad();
 app.MapearAcceso();
 
 if (app.Environment.IsDevelopment())

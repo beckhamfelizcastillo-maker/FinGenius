@@ -28,7 +28,6 @@ internal static class ModuloIdentidad
         {
             if (contexto.Request.Path.StartsWithSegments("/api/identidad"))
             {
-                contexto.Response.Headers.CacheControl = "no-store";
                 if (contexto.Request.ContentLength > MaximoCuerpo)
                 {
                     await Results.Problem(statusCode: 413, title: "El cuerpo supera el límite permitido.").ExecuteAsync(contexto);

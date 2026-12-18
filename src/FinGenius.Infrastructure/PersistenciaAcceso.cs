@@ -33,9 +33,17 @@ internal sealed class PersistenciaAcceso(FinGeniusDbContext db) : PersistenciaRe
         _db.Sesiones.SingleOrDefaultAsync(s => s.Id == sesion && s.UsuarioId == usuario, ct);
 
     public async Task<(Sesion Sesion, Usuario Usuario)?> SesionPorHash(string hash, CancellationToken ct) =>
-        await _db.Sesiones.Where(s => s.TokenHash == hash)
+        await _db.Sesiones.AsNoTracking().Where(s => s.TokenHash == hash)
             .Join(_db.Usuarios, s => s.UsuarioId, u => u.Id, (s, u) => new { Sesion = s, Usuario = u })
             .SingleOrDefaultAsync(ct) is { } fila ? (fila.Sesion, fila.Usuario) : null;
+
+    public async Task<bool> ActualizarActividad(Guid sesion, DateTimeOffset anterior, DateTimeOffset ahora, CancellationToken ct) =>
+        await _db.Sesiones.Where(s => s.Id == sesion && s.RevocadaEn == null && s.UltimaActividad == anterior)
+            .ExecuteUpdateAsync(c => c.SetProperty(s => s.UltimaActividad, ahora), ct) == 1;
+
+    public Task RevocarSesion(string hash, DateTimeOffset ahora, CancellationToken ct) =>
+        _db.Sesiones.Where(s => s.TokenHash == hash && s.RevocadaEn == null)
+            .ExecuteUpdateAsync(c => c.SetProperty(s => s.RevocadaEn, ahora), ct);
 
     public void Agregar(ConfiguracionSeguridad configuracion) => _db.ConfiguracionesSeguridad.Add(configuracion);
     public void Agregar(Sesion sesion) => _db.Sesiones.Add(sesion);

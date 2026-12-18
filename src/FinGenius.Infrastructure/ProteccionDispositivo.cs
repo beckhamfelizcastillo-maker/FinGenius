@@ -20,8 +20,10 @@ internal sealed class ProteccionDispositivo(IDataProtectionProvider proteccion) 
 
         try
         {
-            return _protector.Unprotect(valor).Split('.') is [var usuario, var sesion, var version]
-                ? new(Guid.Parse(usuario), Guid.Parse(sesion), int.Parse(version, System.Globalization.CultureInfo.InvariantCulture))
+            return _protector.Unprotect(valor).Split('.') is [var usuario, var sesion, var version] &&
+                Guid.TryParseExact(usuario, "N", out var usuarioId) && Guid.TryParseExact(sesion, "N", out var sesionId) &&
+                int.TryParse(version, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var credencial)
+                ? new(usuarioId, sesionId, credencial)
                 : null;
         }
         catch (CryptographicException)

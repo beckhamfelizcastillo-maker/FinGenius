@@ -37,6 +37,24 @@ public class RegistroTests
     }
 
     [Fact]
+    public void Hash_ilegible_tambien_realiza_el_trabajo_lento()
+    {
+        var hashes = new HashContrasena();
+        TimeSpan Medir(string? hash)
+        {
+            var inicio = System.Diagnostics.Stopwatch.GetTimestamp();
+            Assert.False(hashes.Verificar("incorrecta", hash));
+            return System.Diagnostics.Stopwatch.GetElapsedTime(inicio);
+        }
+
+        // Compara con la misma máquina y descarta el calentamiento. Solo detecta la omisión completa del PBKDF2.
+        Medir(null);
+        var referencia = Enumerable.Range(0, 3).Select(_ => Medir(null)).Min();
+        Assert.True(Medir("formato desconocido") > referencia / 10);
+        Assert.True(Medir("v1$pbkdf2-sha256$600000$?$?") > referencia / 10);
+    }
+
+    [Fact]
     public void Hmac_liga_el_codigo_a_usuario_desafio_y_clave()
     {
         static CodigosCorreo Crear() => new(Options.Create(new OpcionesIdentidad

@@ -39,7 +39,7 @@ public sealed class ConfirmarMfa(IPersistenciaAcceso datos, IServicioMfa mfa, Ap
             return new ResultadoMfa(EstadoMfa.SinDesafio);
         }
 
-        // Aquí no cuenta para el bloqueo: quien configura ya conoce el secreto, así que no hay nada que adivinar.
+        // No cuenta para el bloqueo: quien configura ya conoce el secreto y un reloj atrasado dejaría fuera a una cuenta nueva.
         if (!await DesafioMfa.UsarTotp(datos, mfa, usuario.Id, secreto, entrada.Codigo, reloj, ct))
         {
             return new(EstadoMfa.CodigoInvalido);
@@ -50,8 +50,7 @@ public sealed class ConfirmarMfa(IPersistenciaAcceso datos, IServicioMfa mfa, Ap
         usuario.ActivarMfa();
         desafio.Token.Invalidar(reloj);
         datos.Agregar(new Auditoria("activar_mfa", "configuracion_seguridad", reloj, actorUsuarioId: usuario.Id, usuarioAfectadoId: usuario.Id));
-        // Es el dispositivo con el que se creó la cuenta: no hace falta avisar.
-        var (sesion, dispositivo) = apertura.Abrir(usuario, configuracion, origen, confiar: false, avisar: false);
+        var (sesion, dispositivo) = apertura.Abrir(usuario, configuracion, origen, confiar: false, avisar: true);
         return new(EstadoMfa.Aceptado, TokenSesion: sesion, Dispositivo: dispositivo, CodigosRespaldo: respaldo.Codigos);
     }, ct);
 }
@@ -91,7 +90,9 @@ public sealed class VerificarMfa(IPersistenciaAcceso datos, IServicioMfa mfa, IP
 
         desafio.Token.Invalidar(reloj);
         var conocido = dispositivos.Leer(valorDispositivo) is { } d && d.UsuarioId == usuario.Id &&
-            d.VersionCredencial == configuracion.VersionCredencial;
+            d.VersionCredencial == configuracion.VersionCredencial &&
+            await datos.SesionPorId(usuario.Id, d.SesionId, ct) is { } referencia &&
+            reloj.GetUtcNow() < referencia.Inicio + AperturaSesion.Confianza;
         var (sesion, dispositivo) = apertura.Abrir(usuario, configuracion, origen, entrada.ConfiarDispositivo, avisar: !conocido);
         return new(EstadoMfa.Aceptado, TokenSesion: sesion, Dispositivo: dispositivo);
     }, ct);

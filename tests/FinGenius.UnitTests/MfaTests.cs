@@ -64,6 +64,17 @@ public sealed class MfaTests
     }
 
     [Fact]
+    public void Cookie_ilegible_o_con_campos_invalidos_se_descarta()
+    {
+        var llavero = new EphemeralDataProtectionProvider();
+        var dispositivos = new ProteccionDispositivo(llavero);
+        var protector = llavero.CreateProtector("FinGenius.Dispositivo.v1");
+        Assert.Null(dispositivos.Leer("!"));
+        Assert.Null(dispositivos.Leer(protector.Protect("sin.guid.valido")));
+        Assert.Null(dispositivos.Leer(protector.Protect($"{_usuario:N}.{Guid.NewGuid():N}.999999999999")));
+    }
+
+    [Fact]
     public void Uri_escapa_el_correo()
     {
         var secreto = _mfa.CrearSecreto(_usuario, "a+b&secret=x@example.test");

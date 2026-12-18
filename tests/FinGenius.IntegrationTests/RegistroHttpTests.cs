@@ -50,6 +50,7 @@ public sealed class RegistroHttpTests(PostgresFixture postgres) : IAsyncLifetime
                 s.AddSingleton<ILogEventSink>(_logs);
             }));
         _http = _api.CreateClient();
+        _http.DefaultRequestHeaders.Add("Origin", _http.BaseAddress!.GetLeftPart(UriPartial.Authority));
 
         var b = Host.CreateApplicationBuilder();
         b.Configuration["Identidad:ClaveCodigos"] = clave;

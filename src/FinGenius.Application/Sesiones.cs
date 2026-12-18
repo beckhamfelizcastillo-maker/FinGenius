@@ -8,19 +8,23 @@ public sealed class ValidarSesion(IPersistenciaAcceso datos, TimeProvider reloj)
 {
     public async Task<SesionActual?> Ejecutar(string token, CancellationToken ct)
     {
-        var ahora = reloj.GetUtcNow();
-        if (await datos.SesionPorHash(Secretos.Resumir(token), ct) is not var (sesion, usuario) ||
-            usuario.Estado != EstadoUsuario.Activo || !sesion.EstaVigente(ahora))
+        var hash = Secretos.Resumir(token);
+        while (await datos.SesionPorHash(hash, ct) is var (sesion, usuario))
         {
-            return null;
+            var ahora = reloj.GetUtcNow();
+            if (usuario.Estado != EstadoUsuario.Activo || !sesion.EstaVigente(ahora))
+            {
+                return null;
+            }
+
+            var anterior = sesion.UltimaActividad;
+            if (!sesion.RegistrarActividad(ahora) || await datos.ActualizarActividad(sesion.Id, anterior, ahora, ct))
+            {
+                return new(sesion.Id, usuario.Id, usuario.Nombre, usuario.Correo, usuario.Plan, usuario.Idioma, usuario.Tema);
+            }
         }
 
-        if (sesion.RegistrarActividad(ahora))
-        {
-            await datos.GuardarCambios(ct);
-        }
-
-        return new(sesion.Id, usuario.Id, usuario.Nombre, usuario.Correo, usuario.Plan, usuario.Idioma, usuario.Tema);
+        return null;
     }
 }
 
@@ -28,10 +32,9 @@ public sealed class CerrarSesion(IPersistenciaAcceso datos, TimeProvider reloj)
 {
     public async Task Ejecutar(string? token, CancellationToken ct)
     {
-        if (!string.IsNullOrEmpty(token) && await datos.SesionPorHash(Secretos.Resumir(token), ct) is var (sesion, _))
+        if (!string.IsNullOrEmpty(token))
         {
-            sesion.Revocar(reloj.GetUtcNow());
-            await datos.GuardarCambios(ct);
+            await datos.RevocarSesion(Secretos.Resumir(token), reloj.GetUtcNow(), ct);
         }
     }
 }

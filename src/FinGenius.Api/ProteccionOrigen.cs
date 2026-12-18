@@ -14,6 +14,12 @@ internal static class ProteccionOrigen
                 return;
             }
 
+            if (!segura && peticion.Path.StartsWithSegments("/api/identidad") && !peticion.HasJsonContentType())
+            {
+                await Results.Problem(statusCode: 415, title: "Se requiere contenido JSON.").ExecuteAsync(contexto);
+                return;
+            }
+
             await siguiente(contexto);
         });
     }
@@ -23,9 +29,7 @@ internal static class ProteccionOrigen
         string? origen = peticion.Headers.Origin;
         if (string.IsNullOrEmpty(origen))
         {
-            // Los navegadores envían al menos una de las dos cabeceras. Sin ninguna, no es un navegador con cookies ajenas.
-            string? sitio = peticion.Headers["Sec-Fetch-Site"];
-            return string.IsNullOrEmpty(sitio) || sitio == "same-origin";
+            return false;
         }
 
         return string.Equals(origen, $"{peticion.Scheme}://{peticion.Host}", StringComparison.OrdinalIgnoreCase)
