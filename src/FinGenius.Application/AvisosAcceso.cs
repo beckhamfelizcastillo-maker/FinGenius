@@ -12,6 +12,9 @@ public sealed class EnviarAvisosAcceso(IPersistenciaAcceso datos, IProveedorCorr
     public Task Desbloqueo(Guid usuario, CancellationToken ct) => Enviar(usuario, "Tu cuenta de FinGenius está desbloqueada",
         "Soporte desbloqueó tu cuenta. Si no lo pediste, cambia tu contraseña.", ct);
 
+    public Task ContrasenaCambiada(Guid usuario, CancellationToken ct) => Enviar(usuario, "Cambiaste tu contraseña de FinGenius",
+        "Tu contraseña cambió y cerramos todas tus sesiones. Si no fuiste tú, contacta a soporte de inmediato.", ct);
+
     public async Task DispositivoNuevo(Guid usuario, Guid sesion, CancellationToken ct)
     {
         // Esperar al commit de la sesión, pero liberar el bloqueo antes de contactar al servidor SMTP.

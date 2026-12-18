@@ -119,8 +119,9 @@ Cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, con valores opacos de 3
 - **I6, recuperación.** El Worker genera el token y envía `{origen web}/recuperar#token=…`; el fragmento no llega a logs ni
   a cabeceras. Al confirmar: consume el token, cambia el hash, revoca sesiones y confianza, sube `version_credencial`,
   invalida desafíos y enlaces, audita y avisa. No desbloquea. Una cuenta solo de Google recibe un correo que lo explica.
-- **I7, Google.** OpenID Connect con código y PKCE. Exige `email_verified`. Si el correo ya tiene cuenta local no la une. El
-  alta requiere haber aceptado los términos y termina en `pendiente_mfa`.
+- **I7, Google.** OpenID Connect con código y PKCE. Exige `email_verified`. Si el correo ya tiene una cuenta local
+  verificada no la une. Si solo hay un registro sin verificar, pasa a quien entra con Google y se descarta su contraseña:
+  pudo elegirla otra persona. El alta requiere haber aceptado los términos y termina en `pendiente_mfa`.
 
 Data Protection debe conservar sus claves: si se pierden, nadie puede usar su TOTP. Fuera de desarrollo, la API no arranca
 sin un almacén de claves configurado.

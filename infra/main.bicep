@@ -22,6 +22,8 @@ param claveTrabajosBd string
 @description('HMAC de los códigos: base64 de 32 bytes o más.')
 param claveCodigos string
 
+@description('Origen público de la web, con https y sin barra final.')
+param origenWeb string
 param correoHost string
 param correoPuerto int = 587
 param correoRemitente string
@@ -198,13 +200,13 @@ resource boveda 'Microsoft.KeyVault/vaults@2023-07-01' = {
   resource conexionApp 'secrets' = {
     name: 'conexion-app'
     properties: {
-      value: 'Host=${postgres.properties.fullyQualifiedDomainName};Database=${baseDatos};Username=fingenius_app;Password="${claveAppBd}";SSL Mode=VerifyFull;Maximum Pool Size=10'
+      value: 'Host=${postgres.properties.fullyQualifiedDomainName};Database=${baseDatos};Username=fingenius_app;Password="${claveAppBd}";SSL Mode=VerifyFull;GSS Encryption Mode=Disable;Maximum Pool Size=10'
     }
   }
   resource conexionTrabajos 'secrets' = {
     name: 'conexion-trabajos'
     properties: {
-      value: 'Host=${postgres.properties.fullyQualifiedDomainName};Database=${baseDatos};Username=fingenius_trabajos;Password="${claveTrabajosBd}";SSL Mode=VerifyFull;Maximum Pool Size=10'
+      value: 'Host=${postgres.properties.fullyQualifiedDomainName};Database=${baseDatos};Username=fingenius_trabajos;Password="${claveTrabajosBd}";SSL Mode=VerifyFull;GSS Encryption Mode=Disable;Maximum Pool Size=10'
     }
   }
   resource secretoCodigos 'secrets' = {
@@ -299,6 +301,7 @@ var entornoComun = [
   { name: 'ConnectionStrings__FinGenius', secretRef: 'conexion-app' }
   { name: 'ConnectionStrings__Trabajos', secretRef: 'conexion-trabajos' }
   { name: 'Identidad__ClaveCodigos', secretRef: 'clave-codigos' }
+  { name: 'Identidad__OrigenWeb', value: origenWeb }
 ]
 
 resource api 'Microsoft.App/containerApps@2024-03-01' = if (desplegarAplicaciones) {

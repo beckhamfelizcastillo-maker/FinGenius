@@ -31,6 +31,13 @@ public sealed class TokenAcceso
         return true;
     }
 
+    public void FijarSecreto(string hash, TimeProvider reloj)
+    {
+        if (Tipo != TipoToken.Recuperacion || !Vigente(reloj))
+            throw new InvalidOperationException("Se requiere un token de recuperación vigente.");
+        TokenHash = Validacion.Texto(hash, 128);
+    }
+
     public bool ConsumirCodigo(TimeProvider reloj)
     {
         var ahora = reloj.GetUtcNow();

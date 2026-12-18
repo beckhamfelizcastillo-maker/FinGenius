@@ -96,9 +96,13 @@ En `Development` los correos llegan a Mailpit, no a personas reales. En otros en
 
 ## Acceso y segundo factor
 
-Las cookies de sesión exigen HTTPS, salvo en `localhost`. Para que la web pueda llamar a la API desde otro origen, configura `Identidad:OrigenWeb` (por ejemplo, `https://app.example.test`). Otros módulos protegen sus rutas con `RequireAuthorization()` y obtienen el usuario de `ClaimTypes.NameIdentifier`.
+Las cookies de sesión exigen HTTPS, salvo en `localhost`. `Identidad:OrigenWeb` es el origen público de la web (por ejemplo, `https://app.example.test`): el Worker lo exige para crear los enlaces de recuperación y la API lo acepta como origen de las peticiones. En desarrollo vale `http://localhost:3000`. Otros módulos protegen sus rutas con `RequireAuthorization()` y obtienen el usuario de `ClaimTypes.NameIdentifier`.
 
 Fuera de `Development`, la API exige `DataProtection:Blob` y `DataProtection:Clave` (Azure) para conservar las claves que cifran los secretos TOTP. En desarrollo usa el llavero local de tu usuario.
+
+La guía de rutas para las pantallas está en [docs/api-identidad.md](docs/api-identidad.md).
+
+Google está desactivado hasta configurar `Google:ClientId` y `Google:ClientSecret` como secretos de la API. En Google Cloud, crea un cliente OAuth de tipo web y registra como URI de redirección el valor de `Identidad:OrigenWeb` seguido de `/api/identidad/google/callback`.
 
 Soporte desbloquea una cuenta con el Worker, después de verificar la identidad de la persona:
 

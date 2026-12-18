@@ -4,11 +4,16 @@ namespace FinGenius.Application;
 
 public interface IPersistenciaAcceso : IPersistenciaRegistro
 {
+    /// <summary>Busca por el identificador estable de Google y bloquea la fila.</summary>
+    Task<Usuario?> PorSujetoGoogleBloqueado(string sujeto, CancellationToken ct);
     Task<Usuario?> PorId(Guid id, CancellationToken ct);
     Task<string?> HashContrasena(string correo, CancellationToken ct);
     Task<ConfiguracionSeguridad?> Configuracion(Guid usuario, CancellationToken ct);
     Task<Guid?> Propietario(string hash, TipoToken tipo, CancellationToken ct);
     Task<TokenAcceso?> Token(Guid usuario, string hash, TipoToken tipo, CancellationToken ct);
+    Task<TokenAcceso?> TokenPorId(Guid usuario, Guid token, TipoToken tipo, CancellationToken ct);
+    Task<int> ContarTokens(Guid usuario, TipoToken tipo, DateTimeOffset desde, CancellationToken ct);
+    Task RevocarSesiones(Guid usuario, DateTimeOffset ahora, CancellationToken ct);
     Task<bool> ExisteToken(string hash, CancellationToken ct);
     Task InvalidarTokens(Guid usuario, TipoToken[] tipos, DateTimeOffset ahora, CancellationToken ct);
     Task<Sesion?> SesionPorId(Guid usuario, Guid sesion, CancellationToken ct);

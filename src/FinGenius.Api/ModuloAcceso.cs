@@ -110,7 +110,7 @@ internal static class ModuloAcceso
     private static IResult Bloqueada() => Results.Problem(statusCode: 423, title: "Bloqueado hasta verificar tu identidad.",
         detail: "Contacta a soporte para desbloquear la cuenta.");
 
-    private static DatosDispositivo Origen(HttpContext contexto)
+    internal static DatosDispositivo Origen(HttpContext contexto)
     {
         var agente = contexto.Request.Headers.UserAgent.ToString();
         return new(

@@ -39,7 +39,7 @@ public static class RegistroIdentidad
     public static void AgregarRegistroApi(this IServiceCollection servicios, IConfiguration configuracion)
     {
         servicios.AgregarIdentidad(configuracion);
-        servicios.AgregarClienteTrabajos(configuracion, typeof(TrabajosRegistro), typeof(TrabajosAcceso));
+        servicios.AgregarClienteTrabajos(configuracion, typeof(TrabajosRegistro), typeof(TrabajosAcceso), typeof(TrabajosRecuperacion));
         servicios.AddSingleton(sp => new PoliticaContrasena(sp.GetRequiredService<IOptions<OpcionesIdentidad>>().Value.MinimoContrasena));
         servicios.AddSingleton<IValidator<SolicitudRegistro>, ValidadorRegistro>();
         servicios.AddSingleton<IValidator<SolicitudReenvio>, ValidadorReenvio>();
@@ -57,6 +57,6 @@ public static class RegistroIdentidad
         servicios.AddScoped<EnviarCodigo>();
         servicios.AddScoped<EnviarAvisoCuentaExistente>();
         servicios.AddScoped<TrabajosRegistro>();
-        servicios.AgregarServidorTrabajos(configuracion, typeof(TrabajosRegistro), typeof(TrabajosAcceso));
+        servicios.AgregarServidorTrabajos(configuracion, typeof(TrabajosRegistro), typeof(TrabajosAcceso), typeof(TrabajosRecuperacion));
     }
 }

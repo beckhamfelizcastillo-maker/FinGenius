@@ -34,7 +34,9 @@ public static class RegistroAcceso
         servicios.AddSingleton<IValidator<SolicitudVerificarMfa>, ValidadorVerificarMfa>();
         servicios.AddScoped<BloqueoCuenta>();
         servicios.AddScoped<AperturaSesion>();
+        servicios.AddScoped<ContinuacionAcceso>();
         servicios.AddScoped<IniciarSesion>();
+        servicios.AddScoped<EntrarConGoogle>();
         servicios.AddScoped<ConfigurarMfa>();
         servicios.AddScoped<ConfirmarMfa>();
         servicios.AddScoped<VerificarMfa>();

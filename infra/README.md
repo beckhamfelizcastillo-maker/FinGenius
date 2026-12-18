@@ -41,6 +41,9 @@ az acr build --registry NOMBRE_REGISTRO --image api:ETIQUETA --target api .
 az containerapp job start --name fingenius-staging-migrador --resource-group fingenius-staging
 ```
 
+En el primer despliegue, la API y el Worker crean a la vez las tablas de Hangfire y uno de los dos puede registrar un error
+que se resuelve solo al reintentar.
+
 En actualizaciones, ejecuta el migrador con la imagen nueva antes de actualizar la API y el Worker.
 
 ## Decisiones
@@ -54,3 +57,4 @@ En actualizaciones, ejecuta el migrador con la imagen nueva antes de actualizar 
 
 - `db/init/01-roles.sh` con un administrador sin superusuario en PostgreSQL 16, como en Azure, y ejecutado dos veces.
 - Las tres imágenes juntas contra PostgreSQL 16: migración repetible, API respondiendo y Worker conectado, sin usuario root.
+- Registro, acceso, recuperación, bloqueo y desbloqueo con esas imágenes, la cola real y un buzón local.

@@ -7,11 +7,14 @@ using Serilog.Formatting.Json;
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((_, servicios, logger) => logger.ReadFrom.Services(servicios)
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
     .WriteTo.Console(new JsonFormatter()), preserveStaticLogger: true);
 builder.Services.AgregarRegistroApi(builder.Configuration);
 builder.Services.AgregarLlavero(builder.Configuration, builder.Environment);
 builder.Services.AgregarAccesoApi();
+builder.Services.AgregarRecuperacionApi();
 builder.Services.AgregarAutenticacion();
+builder.Services.AgregarGoogle(builder.Configuration);
 builder.Services.AgregarLimiteRegistro();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -52,6 +55,8 @@ app.MapearIdentidad();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapearAcceso();
+app.MapearRecuperacion();
+app.MapearGoogle();
 
 if (app.Environment.IsDevelopment())
 {

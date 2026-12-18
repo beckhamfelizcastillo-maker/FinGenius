@@ -8,6 +8,10 @@ internal sealed class PersistenciaAcceso(FinGeniusDbContext db) : PersistenciaRe
 {
     private readonly FinGeniusDbContext _db = db;
 
+    public async Task<Usuario?> PorSujetoGoogleBloqueado(string sujeto, CancellationToken ct) =>
+        await _db.Usuarios.Where(u => u.SujetoGoogle == sujeto).Select(u => (Guid?)u.Id).SingleOrDefaultAsync(ct) is { } id
+            ? await PorIdBloqueado(id, ct) : null;
+
     public Task<Usuario?> PorId(Guid id, CancellationToken ct) =>
         _db.Usuarios.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
 
@@ -22,6 +26,18 @@ internal sealed class PersistenciaAcceso(FinGeniusDbContext db) : PersistenciaRe
 
     public Task<TokenAcceso?> Token(Guid usuario, string hash, TipoToken tipo, CancellationToken ct) =>
         _db.TokensAcceso.SingleOrDefaultAsync(t => t.UsuarioId == usuario && t.TokenHash == hash && t.Tipo == tipo, ct);
+
+    public Task<TokenAcceso?> TokenPorId(Guid usuario, Guid token, TipoToken tipo, CancellationToken ct) =>
+        _db.TokensAcceso.SingleOrDefaultAsync(t => t.UsuarioId == usuario && t.Id == token && t.Tipo == tipo, ct);
+
+    public Task<int> ContarTokens(Guid usuario, TipoToken tipo, DateTimeOffset desde, CancellationToken ct) =>
+        _db.TokensAcceso.CountAsync(t => t.UsuarioId == usuario && t.Tipo == tipo && t.CreadoEn > desde, ct);
+
+    // También retira la confianza de las sesiones ya cerradas: de ellas depende omitir el segundo factor.
+    public Task RevocarSesiones(Guid usuario, DateTimeOffset ahora, CancellationToken ct) =>
+        _db.Sesiones.Where(s => s.UsuarioId == usuario && (s.RevocadaEn == null || s.ConfiableHasta != null))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevocadaEn, x => x.RevocadaEn ?? ahora)
+                .SetProperty(x => x.ConfiableHasta, (DateTimeOffset?)null), ct);
 
     public Task<bool> ExisteToken(string hash, CancellationToken ct) => _db.TokensAcceso.AnyAsync(t => t.TokenHash == hash, ct);
 

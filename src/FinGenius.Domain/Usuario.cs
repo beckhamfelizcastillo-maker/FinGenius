@@ -77,6 +77,36 @@ public sealed class Usuario
         return true;
     }
 
+    /// <summary>Google ya verificó el correo: la cuenta empieza en el paso del segundo factor.</summary>
+    public static Usuario ConGoogle(string correo, string nombre, string sujeto, string terminosVersion, TimeProvider reloj)
+    {
+        var usuario = new Usuario(correo, nombre, null, sujeto, "es", Tema.Sistema, PlanUsuario.Gratuito,
+            EstadoUsuario.PendienteMfa, terminosVersion, reloj);
+        usuario.VerificadoEn = usuario.RegistradoEn;
+        return usuario;
+    }
+
+    /// <summary>Entrega un registro sin verificar a quien demuestra con Google que el correo es suyo. La contraseña,
+    /// que pudo elegir otra persona, se descarta.</summary>
+    public void TomarConGoogle(string nombre, string sujeto, string terminosVersion, TimeProvider reloj)
+    {
+        ExigirPendiente();
+        SujetoGoogle = Validacion.Texto(sujeto, 255);
+        Nombre = Validacion.Texto(nombre, 120);
+        TerminosVersion = Validacion.Texto(terminosVersion, 24);
+        HashContrasena = null;
+        AceptoTerminosEn = reloj.GetUtcNow();
+        VerificadoEn = AceptoTerminosEn;
+        Estado = EstadoUsuario.PendienteMfa;
+    }
+
+    public void CambiarContrasena(string hash)
+    {
+        if (HashContrasena is null || Estado is not (EstadoUsuario.Activo or EstadoUsuario.PendienteMfa))
+            throw new InvalidOperationException("Se requiere una cuenta verificada con contraseña.");
+        HashContrasena = Validacion.Texto(hash, 255);
+    }
+
     /// <summary>Se llama al completar todos los pasos, no al acertar solo la contraseña.</summary>
     public void RegistrarAcceso() => IntentosFallidos = 0;
 
