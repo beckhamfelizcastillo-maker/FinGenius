@@ -1,0 +1,12 @@
+bin/
+obj/
+TestResults/
+*.user
+.vs/
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+.cache/
+logs/
