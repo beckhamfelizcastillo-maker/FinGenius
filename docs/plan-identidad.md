@@ -40,3 +40,30 @@ Identidad:
 
 Cada tarea compila sin advertencias, incluye sus pruebas y pasa por tres manos: Codex programa, Antigravity corrige y
 Claude revisa y ejecuta las pruebas.
+
+## Diseño de I1: registro y verificación del correo
+
+Rutas bajo `/api/identidad`:
+
+| Ruta | Entrada | Respuesta |
+|---|---|---|
+| `POST /registro` | nombre, correo, contraseña, confirmación, aceptaTerminos, versionTerminos | `202` con `desafioId`; `400`; `429` |
+| `POST /correo/reenviar` | correo | `202` con `desafioId`; `400`; `429` |
+| `POST /correo/verificar` | desafioId, código | `204`; `400` si es inválido, usado o vencido, sin decir cuál; `429` |
+
+- **Sin revelar cuentas.** Registro y reenvío responden lo mismo, con la misma forma y un trabajo de cómputo parecido,
+  exista o no el correo. La contraseña se procesa siempre. Si la cuenta ya está activa, su dueño recibe un aviso por correo.
+- **Cuenta ajena a medio registrar.** Si el correo está en `pendiente_correo`, un registro nuevo reemplaza nombre,
+  contraseña y términos e invalida los códigos anteriores. El código solo sirve con el `desafioId` del navegador que lo
+  pidió. Así, quien registre primero un correo ajeno no puede hacer que el dueño active una cuenta con otra contraseña.
+- **Código.** Seis dígitos de un generador criptográfico, válido 10 minutos y de un solo uso. Se guarda como HMAC-SHA256
+  con clave del servidor y contexto (tipo, usuario, desafío). El desafío es el `id` del registro en `token_acceso`.
+- **Envío.** La API encola usuario y desafío; el Worker genera el código, guarda el HMAC y envía el correo. Si se
+  reintenta, genera otro código para el mismo desafío. Un desafío reemplazado no envía nada.
+- **Intentos.** Cinco fallos (`correo_fallo`) invalidan el código. Se bloquea la fila del usuario durante la comprobación
+  para que las peticiones simultáneas no superen el límite ni usen dos veces el código.
+- **Contraseña.** PBKDF2-HMAC-SHA256 con 600 000 iteraciones, sal de 16 bytes y formato versionado. De 12 (configurable)
+  a 128 caracteres, con un número y un carácter especial.
+- **Al verificar:** se guarda `verificado_en`, el usuario pasa a `pendiente_mfa` y se audita. No se abre sesión.
+
+Pendiente de decidir: comprobar las contraseñas contra listas filtradas exige un servicio externo o una lista local.
