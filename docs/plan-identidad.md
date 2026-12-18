@@ -17,6 +17,8 @@ Parte de `requisitos-identidad.md` y `analisis-identidad.md`. Si se contradicen,
 | Desbloqueo por soporte | Caso de uso con auditoría. Sin endpoint público hasta que exista el módulo de administración. |
 | Roles de PostgreSQL | `fingenius_migrador` (dueño del esquema) y `fingenius_app` (sin DELETE). Hangfire usa su propio esquema. |
 
+`auditoria.administrador_id` queda sin clave foránea hasta incorporar la tabla `administrador` en su módulo. `actor_usuario_id` y `usuario_afectado_id` referencian `usuario.id`.
+
 ## Tareas
 
 Base técnica:

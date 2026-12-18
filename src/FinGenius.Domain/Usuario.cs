@@ -1,0 +1,52 @@
+namespace FinGenius.Domain;
+
+public sealed class Usuario
+{
+    private Usuario() { }
+
+    public Usuario(string correo, string nombre, string? hashContrasena, string? sujetoGoogle,
+        string idioma, Tema tema, PlanUsuario plan, EstadoUsuario estado, string terminosVersion,
+        TimeProvider reloj, string? fotoRef = null)
+    {
+        Id = Guid.NewGuid();
+        Correo = Validacion.Texto(correo, 254);
+        if (Correo != Correo.ToLowerInvariant())
+        {
+            throw new ArgumentException("El correo debe estar en minúsculas.", nameof(correo));
+        }
+
+        if (hashContrasena is null && sujetoGoogle is null)
+        {
+            throw new ArgumentException("Se requiere una contraseña o un sujeto de Google.");
+        }
+
+        Nombre = Validacion.Texto(nombre, 120);
+        HashContrasena = Validacion.Opcional(hashContrasena, 255);
+        SujetoGoogle = Validacion.Opcional(sujetoGoogle, 255);
+        FotoRef = Validacion.Opcional(fotoRef, 255);
+        Idioma = Validacion.Texto(idioma, 5);
+        Tema = Validacion.Catalogo(tema);
+        Plan = Validacion.Catalogo(plan);
+        Estado = Validacion.Catalogo(estado);
+        TerminosVersion = Validacion.Texto(terminosVersion, 24);
+        RegistradoEn = reloj.GetUtcNow();
+        AceptoTerminosEn = RegistradoEn;
+    }
+
+    public Guid Id { get; private set; }
+    public string Correo { get; private set; } = null!;
+    public string Nombre { get; private set; } = null!;
+    public string Idioma { get; private set; } = null!;
+    public string TerminosVersion { get; private set; } = null!;
+    public string? HashContrasena { get; private set; }
+    public string? SujetoGoogle { get; private set; }
+    public string? FotoRef { get; private set; }
+    public Tema Tema { get; private set; }
+    public PlanUsuario Plan { get; private set; }
+    public EstadoUsuario Estado { get; private set; }
+    public DateTimeOffset RegistradoEn { get; private set; }
+    public DateTimeOffset AceptoTerminosEn { get; private set; }
+    public DateTimeOffset? VerificadoEn { get; private set; }
+    public DateTimeOffset? BloqueadoEn { get; private set; }
+    public int IntentosFallidos { get; private set; }
+}

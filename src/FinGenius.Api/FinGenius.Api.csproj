@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>FinGenius.Api</UserSecretsId>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FinGenius.Application/FinGenius.Application.csproj" />
     <ProjectReference Include="../FinGenius.Infrastructure/FinGenius.Infrastructure.csproj" />

@@ -1,3 +1,5 @@
+using FinGenius.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Json;
@@ -8,6 +10,9 @@ builder.Host.UseSerilog((_, logger) => logger
     .WriteTo.Console(new JsonFormatter()), preserveStaticLogger: true);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
+builder.Services.AddDbContext<FinGeniusDbContext>(opciones =>
+    FinGeniusDbContext.Configurar(opciones, builder.Configuration.GetConnectionString("FinGenius")
+        ?? throw new InvalidOperationException("Falta ConnectionStrings:FinGenius.")));
 
 var app = builder.Build();
 app.Use(async (context, next) =>
