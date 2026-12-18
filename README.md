@@ -15,7 +15,7 @@ notepad .env
 docker compose up -d --wait
 dotnet restore
 dotnet build --no-restore
-dotnet run --no-build --project src/FinGenius.Api -- --urls http://127.0.0.1:5080
+dotnet run --no-build --project src/FinGenius.Api -- --environment Development --urls http://127.0.0.1:5080
 ```
 
 Desde otra terminal, comprueba la API e inicia el Worker.
@@ -25,7 +25,7 @@ Desde otra terminal, comprueba la API e inicia el Worker.
 dotnet run --no-build --project src/FinGenius.Worker
 ```
 
-Salud devuelve `{"estado":"ok"}`. El documento OpenAPI está en `/openapi/v1.json`. PostgreSQL escucha en el puerto local 5432 y Mailpit recibe SMTP en 1025. Abre la bandeja de correo en [Mailpit local](http://127.0.0.1:8025).
+Salud devuelve `{"estado":"ok"}`. El documento OpenAPI está en `/openapi/v1.json` en entorno `Development`. PostgreSQL escucha en el puerto local 5432 y Mailpit recibe SMTP en 1025. Abre la bandeja de correo en [Mailpit local](http://127.0.0.1:8025).
 
 Detén cada proceso .NET con Ctrl+C. Ejecuta `docker compose down` para detener los contenedores y conservar el volumen de PostgreSQL.
 

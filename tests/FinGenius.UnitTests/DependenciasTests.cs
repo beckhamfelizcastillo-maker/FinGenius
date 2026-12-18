@@ -27,11 +27,13 @@ public class DependenciasTests
             .Select(r => Path.GetFullPath((string)r.Attribute("Include")!, directorio))
             .Order(StringComparer.Ordinal);
         var esperadas = dependencias.Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(d => Path.Combine(src, $"FinGenius.{d}", $"FinGenius.{d}.csproj"));
+            .Select(d => Path.Combine(src, $"FinGenius.{d}", $"FinGenius.{d}.csproj"))
+            .Order(StringComparer.Ordinal);
 
         Assert.Equal(esperadas, referencias);
         if (capa == "Domain")
         {
+            Assert.Equal("Microsoft.NET.Sdk", (string?)proyecto.Root?.Attribute("Sdk"));
             Assert.Empty(proyecto.Descendants("PackageReference"));
             Assert.Empty(proyecto.Descendants("FrameworkReference"));
         }

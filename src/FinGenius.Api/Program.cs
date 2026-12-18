@@ -5,7 +5,7 @@ using Serilog.Formatting.Json;
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((_, logger) => logger
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
-    .WriteTo.Console(new JsonFormatter()));
+    .WriteTo.Console(new JsonFormatter()), preserveStaticLogger: true);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
@@ -22,9 +22,18 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseExceptionHandler();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
 app.UseStatusCodePages();
 
-app.MapOpenApi();
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+}
+
 app.MapGroup("/api").MapGet("/salud", () => TypedResults.Ok(new { estado = "ok" }));
 app.Run();
 

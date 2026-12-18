@@ -4,10 +4,7 @@ trigger:
       - develop
       - main
 
-pr:
-  branches:
-    include:
-      - '*'
+# En Azure Repos el bloque pr: se ignora; la validación de PR se configura con políticas de rama.
 
 pool:
   vmImage: ubuntu-latest
@@ -25,12 +22,14 @@ steps:
     displayName: Verificar formato
   - script: dotnet build FinGenius.slnx -c Release --no-restore
     displayName: Compilar
-  - script: dotnet test FinGenius.slnx -c Release --no-build --logger trx --results-directory "$(Agent.TempDirectory)/pruebas"
+  - script: |
+      echo "##vso[task.setvariable variable=pruebasEjecutadas]true"
+      dotnet test FinGenius.slnx -c Release --no-build --logger trx --results-directory "$(Agent.TempDirectory)/pruebas"
     displayName: Ejecutar pruebas
 
   - task: PublishTestResults@2
     displayName: Publicar resultados
-    condition: succeededOrFailed()
+    condition: and(succeededOrFailed(), eq(variables['pruebasEjecutadas'], 'true'))
     inputs:
       testResultsFormat: VSTest
       searchFolder: '$(Agent.TempDirectory)/pruebas'

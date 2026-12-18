@@ -20,18 +20,37 @@ public class ApiTests(WebApplicationFactory<Program> fabrica) : IClassFixture<We
         Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
         Assert.Equal("application/json", respuesta.Content.Headers.ContentType?.MediaType);
         Assert.Equal("""{"estado":"ok"}""", await respuesta.Content.ReadAsStringAsync(ct));
-        Assert.Equal("nosniff", Assert.Single(respuesta.Headers.GetValues("X-Content-Type-Options")));
-        Assert.Equal("DENY", Assert.Single(respuesta.Headers.GetValues("X-Frame-Options")));
-        Assert.Equal("no-referrer", Assert.Single(respuesta.Headers.GetValues("Referrer-Policy")));
+        ValidarCabecerasDeSeguridad(respuesta);
     }
 
     [Theory]
-    [InlineData("/pruebas/fallo", HttpStatusCode.InternalServerError)]
-    [InlineData("/inexistente", HttpStatusCode.NotFound)]
-    public async Task Errores_devuelven_problem_details(string ruta, HttpStatusCode estado)
+    [InlineData("Development", HttpStatusCode.OK)]
+    [InlineData("Production", HttpStatusCode.NotFound)]
+    public async Task OpenApi_solo_esta_disponible_en_desarrollo(string entorno, HttpStatusCode estado)
     {
-        using var servidor = fabrica.WithWebHostBuilder(builder => builder.ConfigureServices(servicios =>
-            servicios.AddSingleton<IStartupFilter, FalloDePrueba>()));
+        using var servidor = fabrica.WithWebHostBuilder(builder => builder.UseEnvironment(entorno));
+        using var cliente = servidor.CreateClient();
+        var ct = TestContext.Current.CancellationToken;
+        using var respuesta = await cliente.GetAsync("/openapi/v1.json", ct);
+
+        Assert.Equal(estado, respuesta.StatusCode);
+        if (estado == HttpStatusCode.OK)
+        {
+            Assert.Equal("application/json", respuesta.Content.Headers.ContentType?.MediaType);
+        }
+    }
+
+    [Theory]
+    [InlineData("/pruebas/fallo", HttpStatusCode.InternalServerError, "Development")]
+    [InlineData("/pruebas/fallo", HttpStatusCode.InternalServerError, "Production")]
+    [InlineData("/inexistente", HttpStatusCode.NotFound, "Production")]
+    public async Task Errores_devuelven_problem_details(string ruta, HttpStatusCode estado, string entorno)
+    {
+        using var servidor = fabrica.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(entorno);
+            builder.ConfigureServices(servicios => servicios.AddSingleton<IStartupFilter, FalloDePrueba>());
+        });
         using var cliente = servidor.CreateClient();
         var ct = TestContext.Current.CancellationToken;
         using var respuesta = await cliente.GetAsync(ruta, ct);
@@ -39,12 +58,20 @@ public class ApiTests(WebApplicationFactory<Program> fabrica) : IClassFixture<We
 
         Assert.Equal(estado, respuesta.StatusCode);
         Assert.Equal("application/problem+json", respuesta.Content.Headers.ContentType?.MediaType);
+        ValidarCabecerasDeSeguridad(respuesta);
         using var problema = JsonDocument.Parse(cuerpo);
         Assert.Equal((int)estado, problema.RootElement.GetProperty("status").GetInt32());
         Assert.False(string.IsNullOrWhiteSpace(problema.RootElement.GetProperty("title").GetString()));
         Assert.DoesNotContain("mensaje interno", cuerpo);
         Assert.DoesNotContain("InvalidOperationException", cuerpo);
         Assert.DoesNotContain("stackTrace", cuerpo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void ValidarCabecerasDeSeguridad(HttpResponseMessage respuesta)
+    {
+        Assert.Equal("nosniff", Assert.Single(respuesta.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("DENY", Assert.Single(respuesta.Headers.GetValues("X-Frame-Options")));
+        Assert.Equal("no-referrer", Assert.Single(respuesta.Headers.GetValues("Referrer-Policy")));
     }
 
     private sealed class FalloDePrueba : IStartupFilter
