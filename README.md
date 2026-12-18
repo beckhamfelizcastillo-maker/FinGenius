@@ -34,6 +34,23 @@ Salud devuelve `{"estado":"ok"}`. El documento OpenAPI está en `/openapi/v1.jso
 
 Detén cada proceso .NET con Ctrl+C. Ejecuta `docker compose down` para detener los contenedores y conservar el volumen de PostgreSQL.
 
+## Clave de verificación de correo
+
+La API y el Worker necesitan la misma `Identidad:ClaveCodigos` (base64 de 32 bytes aleatorios como mínimo). Desde la raíz, ejecuta una vez este bloque en PowerShell para guardar una clave local en ambos almacenes de secretos. Cambiarla invalida los códigos emitidos con la clave anterior.
+
+```powershell
+& {
+    $bytes = New-Object byte[] 32
+    $generador = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $generador.GetBytes($bytes) } finally { $generador.Dispose() }
+    $json = @{ 'Identidad:ClaveCodigos' = [Convert]::ToBase64String($bytes) } | ConvertTo-Json -Compress
+    $json | dotnet user-secrets set --project src/FinGenius.Api
+    $json | dotnet user-secrets set --project src/FinGenius.Worker
+}
+```
+
+`Identidad:MinimoContrasena` admite valores entre 8 y 128. Su valor inicial es 12.
+
 ## Conexiones y migraciones
 
 En desarrollo, guarda `ConnectionStrings:FinGenius` en los secretos de usuario de la API. En otros entornos puedes proporcionar `ConnectionStrings__FinGenius`. Para las migraciones, la fábrica de diseño lee `FINGENIUS_CONEXION_MIGRADOR` del entorno del proceso.

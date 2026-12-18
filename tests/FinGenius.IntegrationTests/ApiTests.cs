@@ -1,14 +1,18 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using FinGenius.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace FinGenius.IntegrationTests;
 
-public class ApiTests(WebApplicationFactory<Program> fabrica) : IClassFixture<WebApplicationFactory<Program>>
+public class ApiTests(FabricaApi fabrica) : IClassFixture<FabricaApi>
 {
     [Fact]
     public async Task Salud_devuelve_estado_y_cabeceras()
@@ -65,6 +69,58 @@ public class ApiTests(WebApplicationFactory<Program> fabrica) : IClassFixture<We
         Assert.DoesNotContain("mensaje interno", cuerpo);
         Assert.DoesNotContain("InvalidOperationException", cuerpo);
         Assert.DoesNotContain("stackTrace", cuerpo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("base64-invalido")]
+    [InlineData("YWJj")]
+    public async Task Clave_ausente_invalida_o_corta_impide_arrancar(string clave)
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders().AddConsole();
+        builder.Configuration["Identidad:ClaveCodigos"] = clave;
+        builder.Services.AddDbContext<FinGeniusDbContext>();
+        builder.Services.AgregarIdentidad(builder.Configuration);
+        using var host = builder.Build();
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("Identidad:ClaveCodigos", error.Message);
+    }
+
+    [Fact]
+    public async Task Registro_rechaza_terminos_por_campo_sin_conexion()
+    {
+        using var cliente = fabrica.CreateClient();
+        using var respuesta = await cliente.PostAsJsonAsync("/api/identidad/registro", new
+        {
+            nombre = "Ana",
+            correo = "ana@example.test",
+            contrasena = "Ejemplo-largo-9",
+            confirmacion = "Ejemplo-largo-9",
+            aceptaTerminos = false,
+            versionTerminos = "v1"
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+        var json = await respuesta.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("aceptaTerminos", Assert.Single(json.GetProperty("errors").EnumerateObject()).Name);
+    }
+
+    [Fact]
+    public async Task Identidad_limita_el_cuerpo_y_las_peticiones_por_ip()
+    {
+        using var instancia = fabrica.WithWebHostBuilder(_ => { });
+        using var cliente = instancia.CreateClient();
+        var ct = TestContext.Current.CancellationToken;
+        using var grande = await cliente.PostAsJsonAsync("/api/identidad/registro", new { nombre = new string('a', 10000) }, ct);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, grande.StatusCode);
+        for (int i = 1; i < 20; i++)
+        {
+            using var invalida = await cliente.PostAsJsonAsync("/api/identidad/correo/verificar", new { }, ct);
+            Assert.Equal(HttpStatusCode.BadRequest, invalida.StatusCode);
+        }
+        using var limitada = await cliente.PostAsJsonAsync("/api/identidad/registro", new { }, ct);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limitada.StatusCode);
+        Assert.Equal("application/problem+json", limitada.Content.Headers.ContentType?.MediaType);
     }
 
     private static void ValidarCabecerasDeSeguridad(HttpResponseMessage respuesta)

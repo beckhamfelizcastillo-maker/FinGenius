@@ -45,6 +45,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     public FinGeniusDbContext Migrador() => Contexto("fingenius_migrador", _claveMigrador);
     public FinGeniusDbContext App() => Contexto("fingenius_app", _claveApp);
 
+    public string ConexionApp => Conexion("fingenius_app", _claveApp);
     public string ConexionTrabajos => Conexion("fingenius_trabajos", _claveTrabajos);
 
     private FinGeniusDbContext Contexto(string rol, string clave)

@@ -5,10 +5,11 @@ using Serilog.Events;
 using Serilog.Formatting.Json;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Host.UseSerilog((_, logger) => logger
+builder.Host.UseSerilog((_, servicios, logger) => logger.ReadFrom.Services(servicios)
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
     .WriteTo.Console(new JsonFormatter()), preserveStaticLogger: true);
-builder.Services.AgregarClienteTrabajos(builder.Configuration);
+builder.Services.AgregarRegistroApi(builder.Configuration);
+builder.Services.AgregarLimiteRegistro();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<FinGeniusDbContext>(opciones =>
@@ -34,6 +35,8 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseStatusCodePages();
+app.UseRateLimiter();
+app.MapearIdentidad();
 
 if (app.Environment.IsDevelopment())
 {

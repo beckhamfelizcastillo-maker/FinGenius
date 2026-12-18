@@ -38,6 +38,30 @@ public sealed class Usuario
         AceptoTerminosEn = RegistradoEn;
     }
 
+    public void ReemplazarRegistro(string nombre, string hash, string version, TimeProvider reloj)
+    {
+        ExigirPendiente();
+        var nombreValido = Validacion.Texto(nombre, 120);
+        var hashValido = Validacion.Texto(hash, 255);
+        TerminosVersion = Validacion.Texto(version, 24);
+        Nombre = nombreValido;
+        HashContrasena = hashValido;
+        AceptoTerminosEn = reloj.GetUtcNow();
+    }
+
+    public void VerificarCorreo(TimeProvider reloj)
+    {
+        ExigirPendiente();
+        VerificadoEn = reloj.GetUtcNow();
+        Estado = EstadoUsuario.PendienteMfa;
+    }
+
+    private void ExigirPendiente()
+    {
+        if (Estado != EstadoUsuario.PendienteCorreo || SujetoGoogle is not null)
+            throw new InvalidOperationException("Se requiere un registro local pendiente de verificar.");
+    }
+
     public Guid Id { get; private set; }
     public string Correo { get; private set; } = null!;
     public string Nombre { get; private set; } = null!;

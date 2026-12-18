@@ -5,9 +5,9 @@ public sealed class TokenAcceso
     private TokenAcceso() { }
 
     public TokenAcceso(Guid usuarioId, TipoToken tipo, string tokenHash, DateTimeOffset venceEn,
-        TimeProvider reloj, string? ipSolicitud = null)
+        TimeProvider reloj, string? ipSolicitud = null, Guid? id = null)
     {
-        Id = Guid.NewGuid();
+        Id = Validacion.Identificador(id ?? Guid.NewGuid());
         UsuarioId = Validacion.Identificador(usuarioId);
         Tipo = Validacion.Catalogo(tipo);
         TokenHash = Validacion.Texto(tokenHash, 128);
@@ -15,6 +15,29 @@ public sealed class TokenAcceso
         CreadoEn = reloj.GetUtcNow();
         VenceEn = venceEn.ToUniversalTime();
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(VenceEn, CreadoEn);
+    }
+
+    public bool Vigente(TimeProvider reloj) => UsadoEn is null && reloj.GetUtcNow() < VenceEn;
+
+    public void Invalidar(TimeProvider reloj) => UsadoEn ??= reloj.GetUtcNow();
+
+    public bool ActualizarCodigo(string hash, TimeProvider reloj)
+    {
+        var ahora = reloj.GetUtcNow();
+        if (Tipo != TipoToken.VerificarCorreo || UsadoEn.HasValue || ahora >= VenceEn)
+            return false;
+        TokenHash = Validacion.Texto(hash, 128);
+        VenceEn = ahora.AddMinutes(10);
+        return true;
+    }
+
+    public bool ConsumirCodigo(TimeProvider reloj)
+    {
+        var ahora = reloj.GetUtcNow();
+        if (Tipo != TipoToken.VerificarCorreo || UsadoEn.HasValue || ahora >= VenceEn)
+            return false;
+        UsadoEn = ahora;
+        return true;
     }
 
     public Guid Id { get; private set; }

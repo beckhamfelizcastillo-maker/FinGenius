@@ -8,6 +8,6 @@ builder.Services.AddDbContext<FinGeniusDbContext>(opciones =>
     FinGeniusDbContext.Configurar(opciones, builder.Configuration.GetConnectionString("FinGenius")
         ?? throw new InvalidOperationException("Falta ConnectionStrings:FinGenius.")));
 builder.Services.AgregarCorreo(builder.Configuration, builder.Environment);
-builder.Services.AgregarServidorTrabajos(builder.Configuration);
+builder.Services.AgregarRegistroWorker(builder.Configuration);
 using var host = builder.Build();
 await host.RunAsync();

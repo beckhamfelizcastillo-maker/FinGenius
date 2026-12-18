@@ -48,7 +48,7 @@ Rutas bajo `/api/identidad`:
 | Ruta | Entrada | Respuesta |
 |---|---|---|
 | `POST /registro` | nombre, correo, contraseña, confirmación, aceptaTerminos, versionTerminos | `202` con `desafioId`; `400`; `429` |
-| `POST /correo/reenviar` | correo | `202` con `desafioId`; `400`; `429` |
+| `POST /correo/reenviar` | correo, desafioId anterior | `202` con `desafioId`; `400`; `429` |
 | `POST /correo/verificar` | desafioId, código | `204`; `400` si es inválido, usado o vencido, sin decir cuál; `429` |
 
 - **Sin revelar cuentas.** Registro y reenvío responden lo mismo, con la misma forma y un trabajo de cómputo parecido,
@@ -65,6 +65,21 @@ Rutas bajo `/api/identidad`:
 - **Contraseña.** PBKDF2-HMAC-SHA256 con 600 000 iteraciones, sal de 16 bytes y formato versionado. De 12 (configurable)
   a 128 caracteres, con un número y un carácter especial.
 - **Al verificar:** se guarda `verificado_en`, el usuario pasa a `pendiente_mfa` y se audita. No se abre sesión.
+
+El navegador conserva el `desafioId` del registro y lo presenta al reenviar. Pedir un nuevo código solo con el correo permitiría al titular verificar por accidente la contraseña elegida por quien inició un registro ajeno. Sin el desafío correspondiente, el reenvío de un registro pendiente devuelve un identificador opaco y el titular puede comenzar un registro propio. Un desafío vencido puede reemplazarse si sigue siendo el último y no se consumió.
+
+La API y el Worker necesitan la misma `Identidad:ClaveCodigos` (base64 de 32 bytes aleatorios como mínimo). Desde la raíz, ejecuta una vez este bloque en PowerShell para guardar una clave local en ambos almacenes de secretos. Cambiarla invalida los códigos emitidos con la clave anterior.
+
+```powershell
+& {
+    $bytes = New-Object byte[] 32
+    $generador = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $generador.GetBytes($bytes) } finally { $generador.Dispose() }
+    $json = @{ 'Identidad:ClaveCodigos' = [Convert]::ToBase64String($bytes) } | ConvertTo-Json -Compress
+    $json | dotnet user-secrets set --project src/FinGenius.Api
+    $json | dotnet user-secrets set --project src/FinGenius.Worker
+}
+```
 
 Pendiente de decidir: comprobar las contraseñas contra listas filtradas exige un servicio externo o una lista local.
 
