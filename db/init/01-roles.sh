@@ -1,10 +1,13 @@
 #!/bin/sh
 # PostgreSQL también puede cargar este archivo dentro del shell de inicialización.
-: "${FINGENIUS_MIGRADOR_PASSWORD:?}" "${FINGENIUS_APP_PASSWORD:?}"
-if [ "$FINGENIUS_MIGRADOR_PASSWORD" = "$FINGENIUS_APP_PASSWORD" ] ||
+: "${FINGENIUS_MIGRADOR_PASSWORD:?}" "${FINGENIUS_APP_PASSWORD:?}" "${FINGENIUS_TRABAJOS_PASSWORD:?}"
+if [ "$FINGENIUS_TRABAJOS_PASSWORD" = "${POSTGRES_PASSWORD:-}" ] ||
+   [ "$FINGENIUS_TRABAJOS_PASSWORD" = "$FINGENIUS_APP_PASSWORD" ] ||
+   [ "$FINGENIUS_TRABAJOS_PASSWORD" = "$FINGENIUS_MIGRADOR_PASSWORD" ] ||
+   [ "$FINGENIUS_MIGRADOR_PASSWORD" = "$FINGENIUS_APP_PASSWORD" ] ||
    [ "$FINGENIUS_MIGRADOR_PASSWORD" = "${POSTGRES_PASSWORD:-}" ] ||
    [ "$FINGENIUS_APP_PASSWORD" = "${POSTGRES_PASSWORD:-}" ]; then
-    echo 'Asigna contraseñas distintas al inicializador, al migrador y a la aplicación.' >&2
+    echo 'Asigna contraseñas distintas a los cuatro roles.' >&2
     exit 1
 fi
 
@@ -14,11 +17,24 @@ PGOPTIONS="${PGOPTIONS:-} -c log_statement=none -c log_min_error_statement=panic
 psql -X --single-transaction -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f - <<'SQL'
 \getenv migrador_password FINGENIUS_MIGRADOR_PASSWORD
 \getenv app_password FINGENIUS_APP_PASSWORD
+\getenv trabajos_password FINGENIUS_TRABAJOS_PASSWORD
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fingenius_migrador') AS crear \gset
+\if :crear
 CREATE ROLE fingenius_migrador LOGIN PASSWORD :'migrador_password';
+\endif
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fingenius_app') AS crear \gset
+\if :crear
 CREATE ROLE fingenius_app LOGIN PASSWORD :'app_password';
+\endif
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fingenius_trabajos') AS crear \gset
+\if :crear
+CREATE ROLE fingenius_trabajos LOGIN PASSWORD :'trabajos_password';
+\endif
 SELECT current_database() AS base \gset
 REVOKE CREATE, TEMPORARY ON DATABASE :"base" FROM PUBLIC;
 ALTER SCHEMA public OWNER TO fingenius_migrador;
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO fingenius_app;
+CREATE SCHEMA IF NOT EXISTS hangfire AUTHORIZATION fingenius_trabajos;
+REVOKE ALL ON SCHEMA hangfire FROM PUBLIC;
 SQL

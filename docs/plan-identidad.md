@@ -15,7 +15,8 @@ Parte de `requisitos-identidad.md` y `analisis-identidad.md`. Si se contradicen,
 | Dispositivo de confianza | `sesion.confiable_hasta` y cookie protegida con `version_credencial`. Omite el MFA, nunca el primer factor. |
 | Google | Se identifica por `sujeto_google`. Nunca se une automáticamente a una cuenta local con el mismo correo. |
 | Desbloqueo por soporte | Caso de uso con auditoría. Sin endpoint público hasta que exista el módulo de administración. |
-| Roles de PostgreSQL | `fingenius_migrador` (dueño del esquema) y `fingenius_app` (sin DELETE). Hangfire usa su propio esquema. |
+| Roles de PostgreSQL | `fingenius_migrador` es dueño de `public`. Los datos de negocio usan `fingenius_app` sin DELETE. `fingenius_trabajos` es dueño solo de `hangfire` y carece de acceso a las tablas de `public`. |
+| Argumentos de trabajos | Solo identificadores. El Worker genera el secreto, guarda su hash y lo envía. Nunca se encolan correos, códigos, tokens ni enlaces. |
 
 `auditoria.administrador_id` queda sin clave foránea hasta incorporar la tabla `administrador` en su módulo. `actor_usuario_id` y `usuario_afectado_id` referencian `usuario.id`.
 

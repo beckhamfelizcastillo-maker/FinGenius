@@ -8,6 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((_, logger) => logger
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
     .WriteTo.Console(new JsonFormatter()), preserveStaticLogger: true);
+builder.Services.AgregarClienteTrabajos(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddDbContext<FinGeniusDbContext>(opciones =>

@@ -8,10 +8,14 @@ using Xunit;
 
 namespace FinGenius.IntegrationTests;
 
+[CollectionDefinition]
+public sealed class ColeccionPostgres : ICollectionFixture<PostgresFixture>;
+
 public sealed class PostgresFixture : IAsyncLifetime
 {
     private readonly string _claveMigrador = NuevaClave();
     private readonly string _claveApp = NuevaClave();
+    private readonly string _claveTrabajos = NuevaClave();
     private readonly PostgreSqlContainer _postgres;
 
     public PostgresFixture()
@@ -23,6 +27,7 @@ public sealed class PostgresFixture : IAsyncLifetime
             .WithPassword(Convert.ToHexString(RandomNumberGenerator.GetBytes(24)))
             .WithEnvironment("FINGENIUS_MIGRADOR_PASSWORD", _claveMigrador)
             .WithEnvironment("FINGENIUS_APP_PASSWORD", _claveApp)
+            .WithEnvironment("FINGENIUS_TRABAJOS_PASSWORD", _claveTrabajos)
             .WithResourceMapping(init, DirectoryPath.Of("/docker-entrypoint-initdb.d/"))
             .Build();
     }
@@ -40,17 +45,20 @@ public sealed class PostgresFixture : IAsyncLifetime
     public FinGeniusDbContext Migrador() => Contexto("fingenius_migrador", _claveMigrador);
     public FinGeniusDbContext App() => Contexto("fingenius_app", _claveApp);
 
+    public string ConexionTrabajos => Conexion("fingenius_trabajos", _claveTrabajos);
+
     private FinGeniusDbContext Contexto(string rol, string clave)
     {
-        var conexion = new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
-        {
-            Username = rol,
-            Password = clave
-        };
         var opciones = new DbContextOptionsBuilder<FinGeniusDbContext>();
-        FinGeniusDbContext.Configurar(opciones, conexion.ConnectionString);
+        FinGeniusDbContext.Configurar(opciones, Conexion(rol, clave));
         return new FinGeniusDbContext(opciones.Options);
     }
+
+    private string Conexion(string rol, string clave) => new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
+    {
+        Username = rol,
+        Password = clave
+    }.ConnectionString;
 
     private static string NuevaClave() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) + "';$";
 }

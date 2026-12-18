@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/FinGenius.Infrastructure/FinGenius.Infrastructure.csproj" />
     <ProjectReference Include="../../src/FinGenius.Domain/FinGenius.Domain.csproj" />
   </ItemGroup>
 

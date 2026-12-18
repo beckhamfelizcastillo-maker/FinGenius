@@ -8,8 +8,9 @@ using Xunit;
 
 namespace FinGenius.IntegrationTests;
 
+[Collection<ColeccionPostgres>]
 [Trait("Categoria", "Docker")]
-public sealed class IdentidadTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
+public sealed class IdentidadTests(PostgresFixture postgres)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

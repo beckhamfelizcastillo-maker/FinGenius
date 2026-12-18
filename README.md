@@ -4,7 +4,7 @@ Base técnica de la API y el Worker en .NET 10. Ejecuta los comandos desde la ra
 
 ## Arranque local
 
-Configura tres contraseñas distintas en `.env`. Si conservas el volumen de B1, conserva también su `POSTGRES_PASSWORD` y añade `FINGENIUS_MIGRADOR_PASSWORD` y `FINGENIUS_APP_PASSWORD`. Usa comillas simples alrededor de valores que contengan `$` para que Compose los lea literalmente.
+Configura cuatro contraseñas distintas en `.env`. Si conservas un volumen anterior, conserva también sus contraseñas y añade las que falten. Usa comillas simples alrededor de valores que contengan `$` para que Compose los lea literalmente.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -15,7 +15,7 @@ notepad .env
 docker compose up -d --wait
 ```
 
-En un volumen vacío, PostgreSQL ejecuta `db/init/01-roles.sh` al inicializarse. Para un volumen de B1, ejecuta ahora `docker compose exec postgres sh /docker-entrypoint-initdb.d/01-roles.sh` una sola vez. El script crea ambos roles en una transacción. Configura las conexiones y aplica las migraciones según la sección siguiente antes de iniciar la API.
+En un volumen vacío, PostgreSQL ejecuta `db/init/01-roles.sh` al inicializarse. Para un volumen anterior, ejecuta ahora `docker compose exec postgres sh /docker-entrypoint-initdb.d/01-roles.sh`. El script crea los roles que falten y no cambia la contraseña de los existentes. Configura las conexiones y aplica las migraciones según la sección siguiente antes de iniciar la API.
 
 ```powershell
 dotnet restore
@@ -27,7 +27,7 @@ Desde otra terminal, comprueba la API e inicia el Worker.
 
 ```powershell
 (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5080/api/salud).Content
-dotnet run --no-build --project src/FinGenius.Worker
+dotnet run --no-build --project src/FinGenius.Worker -- --environment Development
 ```
 
 Salud devuelve `{"estado":"ok"}`. El documento OpenAPI está en `/openapi/v1.json` en entorno `Development`. PostgreSQL escucha en el puerto local 5432 y Mailpit recibe SMTP en 1025. Abre la bandeja de correo en [Mailpit local](http://127.0.0.1:8025).
@@ -52,8 +52,12 @@ function Get-ConexionLocal([string]$rol) {
 
 & {
     $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    @{ 'ConnectionStrings:FinGenius' = Get-ConexionLocal 'fingenius_app' } |
-        ConvertTo-Json | dotnet user-secrets set --project src/FinGenius.Api
+    $secretos = @{
+        'ConnectionStrings:FinGenius' = Get-ConexionLocal 'fingenius_app'
+        'ConnectionStrings:Trabajos' = Get-ConexionLocal 'fingenius_trabajos'
+    } | ConvertTo-Json
+    $secretos | dotnet user-secrets set --project src/FinGenius.Api
+    $secretos | dotnet user-secrets set --project src/FinGenius.Worker
 }
 
 dotnet tool restore
@@ -66,6 +70,12 @@ try {
 ```
 
 Aplica las migraciones con `fingenius_migrador`, dueño del esquema `public`. Cada migración que cree tablas debe conceder a `fingenius_app` los permisos que necesite sobre ellas. En B2 son lectura, inserción y actualización en las cuatro tablas operativas, y solo inserción en `auditoria`. El historial de migraciones es de uso exclusivo del migrador y del administrador.
+
+## Trabajos y correo
+
+El Worker procesa la cola de Hangfire con la conexión `Trabajos` (rol `fingenius_trabajos`, dueño solo del esquema `hangfire`) y los datos de negocio con `FinGenius`. La API solo encola. Los argumentos de un trabajo llevan identificadores, nunca correos, códigos, tokens ni enlaces, y cada tipo de trabajo debe agregarse a la lista permitida al registrar Hangfire.
+
+En `Development` los correos llegan a Mailpit, no a personas reales. En otros entornos configura `Correo__Host`, `Correo__Puerto`, `Correo__Remitente`, `Correo__Seguridad` (`StartTls` o `SslOnConnect`) y, si hacen falta, `Correo__Usuario` y `Correo__Contrasena`. Sin TLS el Worker no arranca fuera de `Development`.
 
 ## Verificación
 
