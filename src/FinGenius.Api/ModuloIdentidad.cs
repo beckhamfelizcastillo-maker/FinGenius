@@ -17,6 +17,9 @@ internal static class ModuloIdentidad
         opciones.AddPolicy("registro", contexto => RateLimitPartition.GetFixedWindowLimiter(
             contexto.Connection.RemoteIpAddress?.ToString() ?? "local",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+        opciones.AddPolicy("acceso", contexto => RateLimitPartition.GetFixedWindowLimiter(
+            contexto.Connection.RemoteIpAddress?.ToString() ?? "local",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     });
 
     public static void MapearIdentidad(this WebApplication app)
@@ -25,6 +28,7 @@ internal static class ModuloIdentidad
         {
             if (contexto.Request.Path.StartsWithSegments("/api/identidad"))
             {
+                contexto.Response.Headers.CacheControl = "no-store";
                 if (contexto.Request.ContentLength > MaximoCuerpo)
                 {
                     await Results.Problem(statusCode: 413, title: "El cuerpo supera el límite permitido.").ExecuteAsync(contexto);
@@ -69,7 +73,7 @@ internal static class ModuloIdentidad
             .Produces(204).ProducesValidationProblem().ProducesProblem(429).ProducesProblem(413);
     }
 
-    private static async Task<IResult> Validar<T>(T entrada, HttpContext contexto, Func<Task<IResult>> accion, CancellationToken ct)
+    internal static async Task<IResult> Validar<T>(T entrada, HttpContext contexto, Func<Task<IResult>> accion, CancellationToken ct)
     {
         var resultado = await contexto.RequestServices.GetRequiredService<IValidator<T>>().ValidateAsync(entrada, ct);
         if (resultado.IsValid)

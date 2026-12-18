@@ -9,6 +9,9 @@ builder.Host.UseSerilog((_, servicios, logger) => logger.ReadFrom.Services(servi
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
     .WriteTo.Console(new JsonFormatter()), preserveStaticLogger: true);
 builder.Services.AgregarRegistroApi(builder.Configuration);
+builder.Services.AgregarLlavero(builder.Configuration, builder.Environment);
+builder.Services.AgregarAccesoApi();
+builder.Services.AgregarAutenticacion();
 builder.Services.AgregarLimiteRegistro();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -35,8 +38,12 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseStatusCodePages();
+app.UsarProteccionOrigen();
 app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapearIdentidad();
+app.MapearAcceso();
 
 if (app.Environment.IsDevelopment())
 {

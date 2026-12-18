@@ -1,0 +1,37 @@
+using System.Globalization;
+using System.Net;
+using FinGenius.Domain;
+
+namespace FinGenius.Application;
+
+public sealed class EnviarAvisosAcceso(IPersistenciaAcceso datos, IProveedorCorreo correo)
+{
+    public Task Bloqueo(Guid usuario, CancellationToken ct) => Enviar(usuario, "Bloqueamos tu cuenta de FinGenius",
+        "Hubo varios intentos fallidos seguidos y bloqueamos tu cuenta para protegerla. Contacta a soporte para verificar tu identidad y desbloquearla.", ct);
+
+    public Task Desbloqueo(Guid usuario, CancellationToken ct) => Enviar(usuario, "Tu cuenta de FinGenius está desbloqueada",
+        "Soporte desbloqueó tu cuenta. Si no lo pediste, cambia tu contraseña.", ct);
+
+    public Task DispositivoNuevo(Guid usuario, Guid sesion, CancellationToken ct) => datos.EnTransaccion(async () =>
+    {
+        // El trabajo puede empezar antes del commit que crea la sesión: bloquear al usuario lo hace esperar.
+        if (await datos.PorIdBloqueado(usuario, ct) is not null && await datos.SesionPorId(usuario, sesion, ct) is { } s)
+        {
+            var momento = s.Inicio.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            var equipo = s.Navegador is null ? s.Dispositivo : $"{s.Navegador} en {s.Dispositivo}";
+            await Enviar(usuario, "Nuevo inicio de sesión en FinGenius",
+                $"Se inició sesión desde un dispositivo nuevo: {equipo}, {momento} UTC. Si no fuiste tú, cambia tu contraseña.", ct);
+        }
+
+        return true;
+    }, ct);
+
+    private async Task Enviar(Guid id, string asunto, string texto, CancellationToken ct)
+    {
+        if (await datos.PorId(id, ct) is { } usuario && usuario.Estado != EstadoUsuario.Desactivado)
+        {
+            await correo.EnviarAsync(new MensajeCorreo(usuario.Correo, asunto, $"Hola, {usuario.Nombre}. {texto}",
+                $"<p>Hola, {WebUtility.HtmlEncode(usuario.Nombre)}. {WebUtility.HtmlEncode(texto)}</p>"), ct);
+        }
+    }
+}

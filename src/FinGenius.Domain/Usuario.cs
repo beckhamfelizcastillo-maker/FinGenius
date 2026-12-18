@@ -56,6 +56,36 @@ public sealed class Usuario
         Estado = EstadoUsuario.PendienteMfa;
     }
 
+    public const int MaximoIntentos = 3;
+
+    public void ActivarMfa()
+    {
+        if (Estado != EstadoUsuario.PendienteMfa)
+            throw new InvalidOperationException("Se requiere una cuenta pendiente de activar el segundo factor.");
+        Estado = EstadoUsuario.Activo;
+    }
+
+    /// <summary>Devuelve true solo cuando este fallo bloquea la cuenta.</summary>
+    public bool RegistrarFallo(TimeProvider reloj)
+    {
+        if (BloqueadoEn is not null)
+            return false;
+        IntentosFallidos++;
+        if (IntentosFallidos < MaximoIntentos)
+            return false;
+        BloqueadoEn = reloj.GetUtcNow();
+        return true;
+    }
+
+    /// <summary>Se llama al completar todos los pasos, no al acertar solo la contraseña.</summary>
+    public void RegistrarAcceso() => IntentosFallidos = 0;
+
+    public void Desbloquear()
+    {
+        BloqueadoEn = null;
+        IntentosFallidos = 0;
+    }
+
     private void ExigirPendiente()
     {
         if (Estado != EstadoUsuario.PendienteCorreo || SujetoGoogle is not null)

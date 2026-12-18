@@ -94,6 +94,18 @@ El Worker procesa la cola de Hangfire con la conexión `Trabajos` (rol `fingeniu
 
 En `Development` los correos llegan a Mailpit, no a personas reales. En otros entornos configura `Correo__Host`, `Correo__Puerto`, `Correo__Remitente`, `Correo__Seguridad` (`StartTls` o `SslOnConnect`) y, si hacen falta, `Correo__Usuario` y `Correo__Contrasena`. Sin TLS el Worker no arranca fuera de `Development`.
 
+## Acceso y segundo factor
+
+Las cookies de sesión exigen HTTPS, salvo en `localhost`. Para que la web pueda llamar a la API desde otro origen, configura `Identidad:OrigenWeb` (por ejemplo, `https://app.example.test`). Otros módulos protegen sus rutas con `RequireAuthorization()` y obtienen el usuario de `ClaimTypes.NameIdentifier`.
+
+Fuera de `Development`, la API exige `DataProtection:Blob` y `DataProtection:Clave` (Azure) para conservar las claves que cifran los secretos TOTP. En desarrollo usa el llavero local de tu usuario.
+
+Soporte desbloquea una cuenta con el Worker, después de verificar la identidad de la persona:
+
+```powershell
+dotnet run --project src/FinGenius.Worker -- desbloquear --environment Development --correo persona@example.test --motivo "Cómo se verificó la identidad"
+```
+
 ## Verificación
 
 ```powershell

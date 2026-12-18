@@ -20,8 +20,14 @@ public sealed class HashContrasena : IHashContrasena
         return $"{Formato}${Convert.ToBase64String(sal)}${Convert.ToBase64String(Derivar(contrasena, sal))}";
     }
 
-    public bool Verificar(string contrasena, string hash)
+    public bool Verificar(string contrasena, string? hash)
     {
+        if (hash is null)
+        {
+            _ = Derivar(contrasena, new byte[16]);
+            return false;
+        }
+
         var campos = hash.Split('$');
         if (campos.Length != 5 || !hash.StartsWith(Formato + "$", StringComparison.Ordinal))
             return false;

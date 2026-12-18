@@ -5,7 +5,8 @@ namespace FinGenius.Application;
 public interface IHashContrasena
 {
     string Crear(string contrasena);
-    bool Verificar(string contrasena, string hash);
+    /// <summary>Con un hash null hace el mismo cálculo y devuelve false.</summary>
+    bool Verificar(string contrasena, string? hash);
 }
 
 public interface ICodigosCorreo

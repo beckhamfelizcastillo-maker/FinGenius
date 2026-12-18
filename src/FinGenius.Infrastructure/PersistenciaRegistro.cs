@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FinGenius.Infrastructure;
 
-internal sealed class PersistenciaRegistro(FinGeniusDbContext db) : IPersistenciaRegistro
+internal class PersistenciaRegistro(FinGeniusDbContext db) : IPersistenciaRegistro
 {
     public async Task<T> EnTransaccion<T>(Func<Task<T>> operacion, CancellationToken ct)
     {
