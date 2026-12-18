@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FinGenius.Domain/FinGenius.Domain.csproj" />
+    <Project Path="src/FinGenius.Application/FinGenius.Application.csproj" />
+    <Project Path="src/FinGenius.Infrastructure/FinGenius.Infrastructure.csproj" />
+    <Project Path="src/FinGenius.Api/FinGenius.Api.csproj" />
+    <Project Path="src/FinGenius.Worker/FinGenius.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FinGenius.UnitTests/FinGenius.UnitTests.csproj" />
+    <Project Path="tests/FinGenius.IntegrationTests/FinGenius.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
