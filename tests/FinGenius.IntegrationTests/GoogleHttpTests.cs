@@ -173,6 +173,22 @@ public sealed class GoogleHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Altas_simultaneas_de_la_misma_persona_crean_una_sola_cuenta()
+    {
+        async Task<ResultadoGoogle> Alta()
+        {
+            await using var ambito = _api.Services.CreateAsyncScope();
+            return await ambito.ServiceProvider.GetRequiredService<EntrarConGoogle>()
+                .Ejecutar(new(_sujeto, _correo, true, "Persona"), "v7", null, new("Equipo", null, null), Ct);
+        }
+
+        var resultados = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Alta()));
+        Assert.All(resultados, r => Assert.Equal((EstadoGoogle.Continuar, PasoAcceso.ConfigurarMfa), (r.Estado, r.Acceso!.Paso)));
+        await using var db = _postgres.App();
+        Assert.Equal(1, await db.Usuarios.CountAsync(u => u.SujetoGoogle == _sujeto, Ct));
+    }
+
+    [Fact]
     public async Task Cuenta_bloqueada_no_entra_con_google()
     {
         using var cliente = Navegador();

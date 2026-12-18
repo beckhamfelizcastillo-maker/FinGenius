@@ -113,7 +113,7 @@ Cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, con valores opacos de 3
   guarda como mucho una vez por minuto. Las peticiones que cambian estado exigen JSON y un `Origin` permitido.
 - **I4, dispositivo.** «Confiar 30 días» omite el MFA si la cookie, la sesión de referencia y `version_credencial`
   coinciden; nunca omite la contraseña. Un dispositivo sin cookie válida genera un aviso por correo tras entrar.
-- **I5, bloqueo.** Tres fallos seguidos de contraseña o MFA fijan `bloqueado_en`, avisan por correo y se auditan. No cierra
+- **I5, bloqueo.** Los códigos errados al configurar el MFA no cuentan. Tres fallos seguidos de contraseña o MFA fijan `bloqueado_en`, avisan por correo y se auditan. No cierra
   sesiones abiertas, para que un tercero no pueda expulsar al dueño. Hasta que exista el módulo de administración, se
   desbloquea con un comando de operador del Worker que exige motivo y queda auditado.
 - **I6, recuperación.** El Worker genera el token y envía `{origen web}/recuperar#token=…`; el fragmento no llega a logs ni

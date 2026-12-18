@@ -4,7 +4,9 @@ Todas las rutas empiezan por `/api/identidad`. En desarrollo, el contrato comple
 
 ## Reglas comunes
 
-- La web y la API comparten dominio. En Next.js, reenvía `/api/*` a la API y conserva las cookies.
+- La web y la API comparten dominio. **En desarrollo**, Next.js reenvía `/api/*` a la API y conserva las cookies.
+- **En Azure**, el proxy de entrada debe enviar `/api/*` directamente a la API, sin pasar por Next.js. Si pasa, la API ve
+  una sola IP y todas las personas comparten el mismo límite de solicitudes.
 - Las peticiones `POST` llevan `Content-Type: application/json`, aunque el cuerpo sea `{}`. El navegador añade `Origin`
   solo; en herramientas como Postman hay que escribirlo.
 - Las cookies son `HttpOnly`: JavaScript no puede leerlas y no debe guardar tokens. Exigen HTTPS, salvo en `localhost`.
@@ -15,8 +17,10 @@ Todas las rutas empiezan por `/api/identidad`. En desarrollo, el contrato comple
 | `400` | Datos o código incorrectos. Mostrar `errors` |
 | `401` | Credenciales incorrectas, sesión vencida o paso vencido. Volver a iniciar sesión |
 | `403` | La petición viene de otro sitio o falta `Origin` |
+| `415` | Falta `Content-Type: application/json` |
 | `423` | Cuenta bloqueada. Mostrar «Bloqueado hasta verificar tu identidad» |
 | `429` | Demasiadas solicitudes. Pedir que espere un minuto |
+| `503` | Servicio no disponible. Pedir que intente más tarde |
 
 ## Registro (HU01)
 
@@ -39,7 +43,8 @@ El código vence a los 10 minutos y se invalida al quinto fallo. En ese caso, in
 | `resolver_mfa` | `POST /mfa/verificar` con `codigo` o `codigoRespaldo`, y `confiarDispositivo` |
 | `sesion_abierta` | Entrar. El dispositivo es de confianza |
 
-- Un código incorrecto en `/mfa/verificar` devuelve `400` con `intentosRestantes`.
+- Un código incorrecto en `/mfa/verificar` devuelve `400` con `intentosRestantes`. En `/mfa/confirmar` devuelve `400` y no
+  cuenta para el bloqueo.
 - El QR se genera en el navegador. No enviar `uri` a un servicio externo: contiene el secreto.
 - `GET /sesion` devuelve `nombre`, `correo`, `plan`, `idioma` y `tema`, o `401`. Cuenta como actividad: consultarla con un
   temporizador impediría el cierre a los 15 minutos.

@@ -52,6 +52,8 @@ En actualizaciones, ejecuta el migrador con la imagen nueva antes de actualizar 
 - Cambiar una contraseña en los parámetros **no** la cambia en PostgreSQL si el rol ya existe: hay que hacer `ALTER ROLE`.
 - No borres el llavero ni su clave: sin ellos nadie podría usar su segundo factor.
 - El correo usa SMTP con TLS. Azure Communication Services lo admite, con un dominio verificado.
+- Al añadir la web, el proxy de entrada debe enviar `/api/*` directamente a la API. Si el tráfico pasa antes por Next.js,
+  todas las personas comparten una IP y el mismo límite de solicitudes.
 
 ## Probado
 
