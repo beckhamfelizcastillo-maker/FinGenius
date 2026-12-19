@@ -120,4 +120,4 @@ dotnet test
 
 Las pruebas de identidad comparten un contenedor `postgres:16`. Para ejecutarlas por separado usa `dotnet test --filter "Categoria=Docker"`. Para las pruebas que funcionan sin Docker usa `dotnet test --filter "Categoria!=Docker"`.
 
-Azure Pipelines ejecuta estas comprobaciones y publica los resultados de xUnit. Si usas Azure Repos, asocia el pipeline a la política de validación de compilación de las ramas de destino para activar las comprobaciones en PR. [Configuración en Azure Repos](https://learn.microsoft.com/azure/devops/repos/git/branch-policies#build-validation)
+GitHub Actions ejecuta estas comprobaciones en cada PR y en cada cambio de `main` y `develop` ([`pruebas.yml`](.github/workflows/pruebas.yml)). Los resultados de xUnit quedan 14 días en la ejecución, como `resultados-pruebas`. Para impedir que se una un PR con fallos, exige la comprobación «Formato, compilación y pruebas» en las reglas de la rama `main`.

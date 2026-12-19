@@ -29,8 +29,11 @@ interfaces de `Application`; `Api` y `Worker` componen todo.
 ```
 src/FinGenius.Domain  src/FinGenius.Application  src/FinGenius.Infrastructure  src/FinGenius.Api  src/FinGenius.Worker
 tests/FinGenius.UnitTests  tests/FinGenius.IntegrationTests
-db/  apps/web/ (reservado para frontend)  docker-compose.yml  azure-pipelines.yml
+db/  apps/web/ (reservado para frontend)  docker-compose.yml  .github/workflows/
 ```
+
+El documento aprobado preveía Azure DevOps (`azure-pipelines.yml`). Desde el 18 de diciembre de 2026 se usa GitHub; falta
+confirmarlo con el equipo.
 
 Convenciones: nombres de dominio en español, PascalCase, `Nullable` activo, advertencias como errores, `async` con
 `CancellationToken`, reglas de negocio en el dominio, un caso de uso por acción (`RegistrarUsuario`).
