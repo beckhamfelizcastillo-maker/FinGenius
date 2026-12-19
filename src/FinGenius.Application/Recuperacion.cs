@@ -19,7 +19,7 @@ public sealed record EnlacesWeb(string Origen);
 public interface IColaRecuperacion
 {
     void Enlace(Guid usuario, Guid token);
-    void ContrasenaCambiada(Guid usuario);
+    void ContrasenaCambiada(Guid usuario, Guid token);
 }
 
 public sealed class ValidadorRecuperacion : AbstractValidator<SolicitudRecuperacion>
@@ -90,7 +90,7 @@ public sealed class ConfirmarRecuperacion(IPersistenciaAcceso datos, IHashContra
             await datos.RevocarSesiones(id, ahora, ct);
             datos.Agregar(new Auditoria("cambiar_contrasena", "usuario", reloj, actorUsuarioId: id, usuarioAfectadoId: id,
                 motivo: "Recuperación por correo"));
-            cola.ContrasenaCambiada(id);
+            cola.ContrasenaCambiada(id, token.Id);
             return true;
         }, ct);
     }

@@ -10,13 +10,13 @@ namespace FinGenius.Infrastructure;
 public sealed class TrabajosRecuperacion(EnviarRecuperacion enlace, EnviarAvisosAcceso avisos, IHostApplicationLifetime vida)
 {
     public Task Enlace(Guid usuario, Guid token) => enlace.Ejecutar(usuario, token, vida.ApplicationStopping);
-    public Task ContrasenaCambiada(Guid usuario) => avisos.ContrasenaCambiada(usuario, vida.ApplicationStopping);
+    public Task ContrasenaCambiada(Guid usuario, Guid token) => avisos.ContrasenaCambiada(usuario, token, vida.ApplicationStopping);
 }
 
 internal sealed class ColaRecuperacion(IBackgroundJobClient cliente) : IColaRecuperacion
 {
     public void Enlace(Guid usuario, Guid token) => cliente.Enqueue<TrabajosRecuperacion>(t => t.Enlace(usuario, token));
-    public void ContrasenaCambiada(Guid usuario) => cliente.Enqueue<TrabajosRecuperacion>(t => t.ContrasenaCambiada(usuario));
+    public void ContrasenaCambiada(Guid usuario, Guid token) => cliente.Enqueue<TrabajosRecuperacion>(t => t.ContrasenaCambiada(usuario, token));
 }
 
 public static class RegistroRecuperacion

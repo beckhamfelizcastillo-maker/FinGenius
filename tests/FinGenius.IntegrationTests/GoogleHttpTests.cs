@@ -69,6 +69,7 @@ public sealed class GoogleHttpTests : IAsyncLifetime
             AllowAutoRedirect = false
         });
         cliente.DefaultRequestHeaders.Add("Origin", "https://localhost");
+        cliente.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
         return cliente;
     }
 
@@ -173,13 +174,51 @@ public sealed class GoogleHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Correo_de_otro_proveedor_no_crea_ni_toma_una_cuenta()
+    {
+        await Guardar(EstadoUsuario.PendienteCorreo);
+        using var cliente = Navegador();
+        _google.Organizacion = null;
+        Assert.Equal("correo_no_verificado", await Entrar(cliente));
+        Assert.Null((await Leer())!.SujetoGoogle);
+        var gmail = $"{Guid.NewGuid():N}@gmail.com";
+        Assert.Equal("configurar_mfa", await Entrar(cliente, correo: gmail));
+    }
+
+    [Theory]
+    [InlineData("cross-site")]
+    [InlineData("same-site")]
+    [InlineData(null)]
+    public async Task Enlace_de_otro_sitio_no_acepta_los_terminos(string? sitio)
+    {
+        using var cliente = Navegador();
+        cliente.DefaultRequestHeaders.Remove("Sec-Fetch-Site");
+        if (sitio is not null)
+        {
+            cliente.DefaultRequestHeaders.Add("Sec-Fetch-Site", sitio);
+        }
+
+        Assert.Equal("terminos_requeridos", await Entrar(cliente));
+        Assert.Null(await Leer());
+    }
+
+    [Fact]
+    public async Task Fallo_interno_vuelve_a_la_web_sin_abrir_nada()
+    {
+        using var cliente = Navegador();
+        // No cabe en la columna: falla después de que Google validó a la persona.
+        Assert.Equal("error", await Entrar(cliente, sujeto: new string('9', 256)));
+        Assert.Null(await Leer());
+    }
+
+    [Fact]
     public async Task Altas_simultaneas_de_la_misma_persona_crean_una_sola_cuenta()
     {
         async Task<ResultadoGoogle> Alta()
         {
             await using var ambito = _api.Services.CreateAsyncScope();
             return await ambito.ServiceProvider.GetRequiredService<EntrarConGoogle>()
-                .Ejecutar(new(_sujeto, _correo, true, "Persona"), "v7", null, new("Equipo", null, null), Ct);
+                .Ejecutar(new(_sujeto, _correo, true, "Persona", "example.test"), "v7", null, new("Equipo", null, null), Ct);
         }
 
         var resultados = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Alta()));
@@ -217,12 +256,18 @@ public sealed class GoogleHttpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Firma_o_nonce_ajenos_se_rechazan()
+    public async Task Firma_emisor_audiencia_o_nonce_ajenos_se_rechazan()
     {
         using var cliente = Navegador();
         _google.FirmaAjena = true;
         Assert.Equal("cancelado", await Entrar(cliente));
         _google.FirmaAjena = false;
+        _google.Emisor = "https://otro.example.test";
+        Assert.Equal("cancelado", await Entrar(cliente));
+        _google.Emisor = Proveedor.EmisorReal;
+        _google.Audiencia = "otro-cliente";
+        Assert.Equal("cancelado", await Entrar(cliente));
+        _google.Audiencia = Proveedor.Cliente;
         _google.NonceFijo = "otro";
         Assert.Equal("cancelado", await Entrar(cliente));
         Assert.Null(await Leer());
@@ -238,7 +283,7 @@ public sealed class GoogleHttpTests : IAsyncLifetime
     private sealed class Proveedor : HttpMessageHandler
     {
         public const string Cliente = "cliente-de-prueba";
-        private const string Emisor = "https://accounts.google.com";
+        public const string EmisorReal = "https://accounts.google.com";
         private readonly RSA _clave = RSA.Create(2048);
         private readonly RSA _ajena = RSA.Create(2048);
         private Dictionary<string, object> _datos = [];
@@ -246,6 +291,9 @@ public sealed class GoogleHttpTests : IAsyncLifetime
 
         public bool FirmaAjena { get; set; }
         public string? NonceFijo { get; set; }
+        public string Emisor { get; set; } = EmisorReal;
+        public string Audiencia { get; set; } = Cliente;
+        public string? Organizacion { get; set; } = "example.test";
 
         public OpenIdConnectConfiguration Configuracion
         {
@@ -253,7 +301,7 @@ public sealed class GoogleHttpTests : IAsyncLifetime
             {
                 var configuracion = new OpenIdConnectConfiguration
                 {
-                    Issuer = Emisor,
+                    Issuer = EmisorReal,
                     AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth",
                     TokenEndpoint = "https://oauth2.googleapis.com/token"
                 };
@@ -273,6 +321,10 @@ public sealed class GoogleHttpTests : IAsyncLifetime
                 ["name"] = "Persona de prueba",
                 ["nonce"] = NonceFijo ?? nonce
             };
+            if (Organizacion is not null)
+            {
+                _datos["hd"] = Organizacion;
+            }
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage peticion, CancellationToken ct)
@@ -284,7 +336,7 @@ public sealed class GoogleHttpTests : IAsyncLifetime
             var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
                 Issuer = Emisor,
-                Audience = Cliente,
+                Audience = Audiencia,
                 Claims = _datos,
                 Expires = DateTime.UtcNow.AddMinutes(5),
                 SigningCredentials = new(new RsaSecurityKey(FirmaAjena ? _ajena : _clave) { KeyId = "prueba" }, SecurityAlgorithms.RsaSha256)

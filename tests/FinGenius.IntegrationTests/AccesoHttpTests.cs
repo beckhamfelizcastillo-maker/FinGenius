@@ -484,7 +484,19 @@ public sealed class AccesoHttpTests(PostgresFixture postgres) : IAsyncLifetime
         {
             using var ambito = real.Services.CreateScope();
             var cola = ambito.ServiceProvider.GetRequiredService<IColaAcceso>();
+            using (var sinCambio = worker.Services.CreateScope())
+            {
+                // Equivale a encolar el aviso y que el bloqueo no llegue a guardarse.
+                await sinCambio.ServiceProvider.GetRequiredService<EnviarAvisosAcceso>().Bloqueo(_usuario.Id, Ct);
+                Assert.Empty(buzon.Mensajes);
+            }
+
+            var cuenta = db.Usuarios.Where(u => u.Id == _usuario.Id);
+            await cuenta.ExecuteUpdateAsync(s => s.SetProperty(u => u.BloqueadoEn, _reloj.GetUtcNow()), Ct);
             cola.Bloqueo(_usuario.Id);
+            await buzon.Primero.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+            Assert.Equal("Bloqueamos tu cuenta de FinGenius", Assert.Single(buzon.Mensajes).Asunto);
+            await cuenta.ExecuteUpdateAsync(s => s.SetProperty(u => u.BloqueadoEn, (DateTimeOffset?)null), Ct);
             cola.Desbloqueo(_usuario.Id);
             cola.DispositivoNuevo(_usuario.Id, sesion.Id);
             await buzon.Completo.Task.WaitAsync(TimeSpan.FromSeconds(60), Ct);
@@ -512,6 +524,7 @@ public sealed class AccesoHttpTests(PostgresFixture postgres) : IAsyncLifetime
     private sealed class Buzon(string destinatario, PostgresFixture postgres, Guid usuario) : IProveedorCorreo
     {
         public ConcurrentQueue<MensajeCorreo> Mensajes { get; } = new();
+        public TaskCompletionSource Primero { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Completo { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task EnviarAsync(MensajeCorreo mensaje, CancellationToken cancellationToken)
@@ -525,6 +538,7 @@ public sealed class AccesoHttpTests(PostgresFixture postgres) : IAsyncLifetime
                     await db.Database.ExecuteSqlAsync($"SELECT id FROM usuario WHERE id = {usuario} FOR UPDATE NOWAIT", cancellationToken);
                 }
                 Mensajes.Enqueue(mensaje);
+                Primero.TrySetResult();
                 if (Mensajes.Count == 3)
                 {
                     Completo.TrySetResult();

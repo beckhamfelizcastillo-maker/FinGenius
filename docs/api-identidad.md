@@ -43,7 +43,7 @@ El código vence a los 10 minutos y se invalida al quinto fallo. En ese caso, in
 | `resolver_mfa` | `POST /mfa/verificar` con `codigo` o `codigoRespaldo`, y `confiarDispositivo` |
 | `sesion_abierta` | Entrar. El dispositivo es de confianza |
 
-- Un código incorrecto en `/mfa/verificar` devuelve `400` con `intentosRestantes`. En `/mfa/confirmar` devuelve `400` y no
+- Un código incorrecto en `/mfa/verificar` devuelve `400` con `intentosRestantes`; el tercero seguido, `423`. En `/mfa/confirmar` devuelve `400` y no
   cuenta para el bloqueo.
 - El QR se genera en el navegador. No enviar `uri` a un servicio externo: contiene el secreto.
 - `GET /sesion` devuelve `nombre`, `correo`, `plan`, `idioma` y `tema`, o `401`. Cuenta como actividad: consultarla con un
@@ -52,7 +52,7 @@ El código vence a los 10 minutos y se invalida al quinto fallo. En ese caso, in
 
 ## Recuperar contraseña (HU03)
 
-1. `POST /recuperacion` con `correo`. Devuelve siempre `202`.
+1. `POST /recuperacion` con `correo`. Devuelve `202` exista o no la cuenta.
 2. El correo enlaza a `/recuperar#token=…`. Leer el token de `location.hash` y quitarlo de la barra con
    `history.replaceState`.
 3. `POST /recuperacion/confirmar` con `token`, `contrasena` y `confirmacion`. Devuelve `204` y cierra todas las sesiones.
@@ -61,13 +61,15 @@ Recuperar la contraseña no desbloquea una cuenta bloqueada.
 
 ## Google
 
-Enlazar a `GET /google/iniciar`. En la pantalla de registro, tras aceptar los términos, añadir
+Enlazar a `GET /google/iniciar` desde la propia web: un enlace externo no cuenta como aceptación de términos. En la pantalla de registro, tras aceptar los términos, añadir
 `?aceptaTerminos=true&versionTerminos=…`. Devuelve `503` si Google no está configurado. Al volver, el navegador llega a
 `/acceso/google?resultado=…`:
 
 | `resultado` | Qué hacer |
 |---|---|
 | `configurar_mfa`, `resolver_mfa`, `sesion_abierta` | Igual que en el inicio de sesión |
-| `terminos_requeridos` | No hay cuenta. Llevar al registro para aceptar los términos |
-| `cuenta_existente` | El correo ya tiene cuenta con contraseña. Pedir que entre con ella |
-| `correo_no_verificado`, `bloqueado`, `rechazado`, `cancelado` | Mostrar el mensaje y volver a iniciar sesión |
+| `terminos_requeridos` | Falta crear la cuenta. Llevar al registro para aceptar los términos |
+| `cuenta_existente` | El correo ya pertenece a otra cuenta. Pedir que entre como lo hizo al registrarse |
+| `correo_no_verificado` | Google no puede confirmar ese correo. Ofrecer el registro con correo y contraseña |
+| `error` | Fallo temporal. Ofrecer reintentar |
+| `bloqueado`, `rechazado`, `cancelado` | Mostrar el mensaje y volver a iniciar sesión |

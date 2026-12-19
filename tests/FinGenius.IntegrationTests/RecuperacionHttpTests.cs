@@ -45,6 +45,7 @@ public sealed class RecuperacionHttpTests(PostgresFixture postgres) : IAsyncLife
                 s.AddSingleton<IProveedorCorreo>(_doble);
                 s.AddSingleton(new EnlacesWeb("https://web.example.test"));
                 s.AddScoped<EnviarRecuperacion>();
+                s.AddScoped<EnviarAvisosAcceso>();
             }));
         _http = Navegador();
         var usuario = new Usuario(_correo, "<Ana>", Hash, null, "es", Tema.Claro, PlanUsuario.Gratuito, EstadoUsuario.Activo, "v1", _reloj);
@@ -136,7 +137,7 @@ public sealed class RecuperacionHttpTests(PostgresFixture postgres) : IAsyncLife
         var resultados = await Task.WhenAll(Confirmar(token), Confirmar(token));
         Assert.Single(resultados, r => r == HttpStatusCode.NoContent);
         Assert.Single(resultados, r => r == HttpStatusCode.BadRequest);
-        Assert.Equal(_usuario, Assert.Single(_doble.Cambios));
+        Assert.Equal(_doble.Enlaces.Last(), Assert.Single(_doble.Cambios));
 
         using var despues = await abierta.GetAsync("/api/identidad/sesion", Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, despues.StatusCode);
@@ -185,6 +186,34 @@ public sealed class RecuperacionHttpTests(PostgresFixture postgres) : IAsyncLife
     }
 
     [Fact]
+    public async Task Aviso_de_cambio_solo_se_envia_si_el_cambio_quedo_guardado()
+    {
+        var token = await Token();
+        var (usuario, id) = _doble.Enlaces.Last();
+        async Task<int> Avisar()
+        {
+            using var ambito = _api.Services.CreateScope();
+            await ambito.ServiceProvider.GetRequiredService<EnviarAvisosAcceso>().ContrasenaCambiada(usuario, id, Ct);
+            return _doble.Mensajes.Count(m => m.Asunto == "Cambiaste tu contraseña de FinGenius");
+        }
+
+        // Equivale a encolar el aviso y que la transacción no llegue a confirmarse.
+        Assert.Equal(0, await Avisar());
+        Assert.Equal(HttpStatusCode.NoContent, await Confirmar(token));
+        Assert.Equal(1, await Avisar());
+    }
+
+    [Fact]
+    public async Task Cambio_invalida_un_segundo_factor_a_medias()
+    {
+        using var enCurso = Navegador();
+        Assert.Equal("resolver_mfa", await Paso(enCurso, Anterior));
+        Assert.Equal(HttpStatusCode.NoContent, await Confirmar(await Token()));
+        var codigo = new Totp(_secreto).ComputeTotp(_reloj.GetUtcNow().UtcDateTime);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Enviar(enCurso, "mfa/verificar", new { codigo })).Estado);
+    }
+
+    [Fact]
     public async Task Contrasena_debil_no_consume_el_enlace()
     {
         var token = await Token();
@@ -220,10 +249,10 @@ public sealed class RecuperacionHttpTests(PostgresFixture postgres) : IAsyncLife
     private sealed class Doble : IColaAcceso, IColaRecuperacion, IProveedorCorreo
     {
         public ConcurrentQueue<(Guid, Guid)> Enlaces { get; } = new();
-        public ConcurrentQueue<Guid> Cambios { get; } = new();
+        public ConcurrentQueue<(Guid, Guid)> Cambios { get; } = new();
         public ConcurrentQueue<MensajeCorreo> Mensajes { get; } = new();
         public void Enlace(Guid usuario, Guid token) => Enlaces.Enqueue((usuario, token));
-        public void ContrasenaCambiada(Guid usuario) => Cambios.Enqueue(usuario);
+        public void ContrasenaCambiada(Guid usuario, Guid token) => Cambios.Enqueue((usuario, token));
         public void Bloqueo(Guid usuario) { }
         public void Desbloqueo(Guid usuario) { }
         public void DispositivoNuevo(Guid usuario, Guid sesion) { }

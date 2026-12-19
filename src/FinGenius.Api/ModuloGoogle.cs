@@ -53,7 +53,7 @@ internal static class ModuloGoogle
                     contexto.ProtocolMessage.RedirectUri = web + RutaCallback;
                     return Task.CompletedTask;
                 },
-                OnTicketReceived = contexto => Recibir(contexto, web),
+                OnTicketReceived = contexto => RecibirOAvisar(contexto, web),
                 OnRemoteFailure = contexto =>
                 {
                     // Incluye a quien pulsa «Cancelar» en Google.
@@ -67,7 +67,7 @@ internal static class ModuloGoogle
 
     public static void MapearGoogle(this WebApplication app) =>
         app.MapGet("/api/identidad/google/iniciar", async (bool? aceptaTerminos, string? versionTerminos,
-            IAuthenticationSchemeProvider esquemas) =>
+            HttpRequest peticion, IAuthenticationSchemeProvider esquemas) =>
         {
             if (await esquemas.GetSchemeAsync(Esquema) is null)
             {
@@ -82,7 +82,11 @@ internal static class ModuloGoogle
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["versionTerminos"] = ["Indica una versión de términos válida."] });
                 }
 
-                propiedades.Items[Terminos] = versionTerminos;
+                // Un enlace desde otro sitio no demuestra que la persona aceptó los términos en la nuestra.
+                if (peticion.Headers["Sec-Fetch-Site"] == "same-origin")
+                {
+                    propiedades.Items[Terminos] = versionTerminos;
+                }
             }
 
             return Results.Challenge(propiedades, [Esquema]);
@@ -90,6 +94,22 @@ internal static class ModuloGoogle
             .WithTags("Google").RequireRateLimiting("acceso")
             .WithSummary("Redirige a Google. Para crear una cuenta hay que aceptar los términos.")
             .Produces(302).ProducesValidationProblem().ProducesProblem(429).ProducesProblem(503);
+
+    private static async Task RecibirOAvisar(TicketReceivedContext contexto, string web)
+    {
+        try
+        {
+            await Recibir(contexto, web);
+        }
+        catch (Exception error) when (!contexto.HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // El navegador viene de Google: sin esto quedaría en una página de error sin salida.
+            contexto.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ModuloGoogle))
+                .LogError(error, "Falló el acceso con Google.");
+            contexto.Response.Redirect(Destino(web, "error"));
+            contexto.HandleResponse();
+        }
+    }
 
     private static async Task Recibir(TicketReceivedContext contexto, string web)
     {
@@ -99,7 +119,8 @@ internal static class ModuloGoogle
             persona.FindFirstValue("sub") ?? throw new InvalidOperationException("Google no envió el identificador de la cuenta."),
             persona.FindFirstValue("email"),
             string.Equals(persona.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase),
-            persona.FindFirstValue("name"));
+            persona.FindFirstValue("name"),
+            persona.FindFirstValue("hd"));
         string? terminos = null;
         contexto.Properties?.Items.TryGetValue(Terminos, out terminos);
         var resultado = await http.RequestServices.GetRequiredService<EntrarConGoogle>()

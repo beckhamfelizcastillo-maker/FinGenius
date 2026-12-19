@@ -3,7 +3,14 @@ using FinGenius.Domain;
 
 namespace FinGenius.Application;
 
-public sealed record IdentidadGoogle(string Sujeto, string? Correo, bool CorreoVerificado, string? Nombre);
+/// <param name="Organizacion">Dominio de Google Workspace que administra la cuenta, si lo hay.</param>
+public sealed record IdentidadGoogle(string Sujeto, string? Correo, bool CorreoVerificado, string? Nombre, string? Organizacion = null)
+{
+    /// <summary>Google solo responde por el dueño actual de un correo si es de Gmail o de Workspace. En otro proveedor,
+    /// la verificación puede ser antigua y el buzón haber cambiado de manos.</summary>
+    internal bool AcreditaCorreo => CorreoVerificado && Correo is not null &&
+        (!string.IsNullOrEmpty(Organizacion) || Correo.Trim().EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase));
+}
 
 public enum EstadoGoogle
 {
@@ -27,7 +34,7 @@ public sealed class EntrarConGoogle(IPersistenciaAcceso datos, ContinuacionAcces
             return new(EstadoGoogle.Continuar, await continuacion.Ejecutar(conocido, valorDispositivo, origen, ct));
         }
 
-        if (!identidad.CorreoVerificado || !CorreoRegistro.Valido(identidad.Correo))
+        if (!identidad.AcreditaCorreo || !CorreoRegistro.Valido(identidad.Correo))
         {
             return new ResultadoGoogle(EstadoGoogle.CorreoNoVerificado);
         }

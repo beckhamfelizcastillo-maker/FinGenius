@@ -59,7 +59,8 @@ Rutas bajo `/api/identidad`:
 - **Código.** Seis dígitos de un generador criptográfico, válido 10 minutos y de un solo uso. Se guarda como HMAC-SHA256
   con clave del servidor y contexto (tipo, usuario, desafío). El desafío es el `id` del registro en `token_acceso`.
 - **Envío.** La API encola usuario y desafío; el Worker genera el código, guarda el HMAC y envía el correo. Si se
-  reintenta, genera otro código para el mismo desafío. Un desafío reemplazado no envía nada.
+  reintenta, genera otro código para el mismo desafío. Un desafío reemplazado antes de prepararse no envía nada;
+  si el correo ya estaba saliendo puede llegar después del nuevo, pero su código ya no sirve.
 - **Intentos.** Cinco fallos (`correo_fallo`) invalidan el código. Se bloquea la fila del usuario durante la comprobación
   para que las peticiones simultáneas no superen el límite ni usen dos veces el código.
 - **Contraseña.** PBKDF2-HMAC-SHA256 con 600 000 iteraciones, sal de 16 bytes y formato versionado. De 12 (configurable)
@@ -119,7 +120,9 @@ Cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, con valores opacos de 3
 - **I6, recuperación.** El Worker genera el token y envía `{origen web}/recuperar#token=…`; el fragmento no llega a logs ni
   a cabeceras. Al confirmar: consume el token, cambia el hash, revoca sesiones y confianza, sube `version_credencial`,
   invalida desafíos y enlaces, audita y avisa. No desbloquea. Una cuenta solo de Google recibe un correo que lo explica.
-- **I7, Google.** OpenID Connect con código y PKCE. Exige `email_verified`. Si el correo ya tiene una cuenta local
+- **I7, Google.** OpenID Connect con código y PKCE. Para crear una cuenta exige `email_verified` y que Google
+  responda por el correo (Gmail o Workspace, claim `hd`); después basta con `sujeto_google`. Los términos solo cuentan si
+  la petición sale de la propia web (`Sec-Fetch-Site`). Si el correo ya tiene una cuenta local
   verificada no la une. Si solo hay un registro sin verificar, pasa a quien entra con Google y se descarta su contraseña:
   pudo elegirla otra persona. El alta requiere haber aceptado los términos y termina en `pendiente_mfa`.
 
