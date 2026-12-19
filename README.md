@@ -1,4 +1,6 @@
-# FinGenius
+<h1 align="center">
+  <img src="docs/imagenes/logo-fingenius.png" alt="FinGenius" width="480">
+</h1>
 
 Base técnica de la API y el Worker en .NET 10. Ejecuta los comandos desde la raíz del repositorio en PowerShell, con el SDK 10.0.405 y Docker Compose v2 instalados.
 
