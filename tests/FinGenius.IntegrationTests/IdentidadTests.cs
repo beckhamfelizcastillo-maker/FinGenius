@@ -156,6 +156,8 @@ public sealed class IdentidadTests(PostgresFixture postgres)
     [InlineData("token_acceso", "INSERT,SELECT,UPDATE")]
     [InlineData("configuracion_seguridad", "INSERT,SELECT,UPDATE")]
     [InlineData("auditoria", "INSERT")]
+    [InlineData("cuenta_financiera", "INSERT,SELECT,UPDATE")]
+    [InlineData("registro_historial", "INSERT")]
     [InlineData("historial_migraciones", "")]
     public async Task App_solo_tiene_los_permisos_de_tabla_previstos(string tabla, string esperados)
     {
@@ -189,7 +191,10 @@ public sealed class IdentidadTests(PostgresFixture postgres)
     [InlineData("UPDATE auditoria SET motivo = NULL")]
     [InlineData("DELETE FROM auditoria")]
     [InlineData("TRUNCATE auditoria")]
-    public async Task Trigger_protege_auditoria_del_dueno(string sentencia)
+    [InlineData("UPDATE registro_historial SET accion = 'editar'")]
+    [InlineData("DELETE FROM registro_historial")]
+    [InlineData("TRUNCATE registro_historial")]
+    public async Task Trigger_protege_auditoria_e_historial_del_dueno(string sentencia)
     {
         await using var db = postgres.Migrador();
         await using var tx = await db.Database.BeginTransactionAsync(Ct);

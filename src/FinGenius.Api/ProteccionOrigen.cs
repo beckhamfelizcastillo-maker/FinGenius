@@ -14,7 +14,8 @@ internal static class ProteccionOrigen
                 return;
             }
 
-            if (!segura && peticion.Path.StartsWithSegments("/api/identidad") && !peticion.HasJsonContentType())
+            if (!segura && (peticion.Path.StartsWithSegments("/api/identidad") ||
+                peticion.Path.StartsWithSegments("/api/cuentas")) && !peticion.HasJsonContentType())
             {
                 await Results.Problem(statusCode: 415, title: "Se requiere contenido JSON.").ExecuteAsync(contexto);
                 return;
