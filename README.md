@@ -102,8 +102,6 @@ Las cookies de sesión exigen HTTPS, salvo en `localhost`. `Identidad:OrigenWeb`
 
 Fuera de `Development`, la API exige `DataProtection:Blob` y `DataProtection:Clave` (Azure) para conservar las claves que cifran los secretos TOTP. En desarrollo usa el llavero local de tu usuario.
 
-La guía de rutas para las pantallas está en [docs/api-identidad.md](docs/api-identidad.md).
-
 Google está desactivado hasta configurar `Google:ClientId` y `Google:ClientSecret` como secretos de la API. En Google Cloud, crea un cliente OAuth de tipo web y registra como URI de redirección el valor de `Identidad:OrigenWeb` seguido de `/api/identidad/google/callback`.
 
 Soporte desbloquea una cuenta con el Worker, después de verificar la identidad de la persona:
@@ -111,6 +109,14 @@ Soporte desbloquea una cuenta con el Worker, después de verificar la identidad 
 ```powershell
 dotnet run --project src/FinGenius.Worker -- desbloquear --environment Development --correo persona@example.test --motivo "Cómo se verificó la identidad"
 ```
+
+## Guías para el frontend
+
+- [Identidad y sesión](docs/api-identidad.md)
+- [Integración de Movimientos e Inicio con Next.js](docs/integracion-movimientos.md)
+- [Cuentas y saldos](docs/api-cuentas.md)
+- [Categorías y etiquetas](docs/api-catalogo.md)
+- [Transacciones, filtros e historial](docs/api-transacciones.md)
 
 ## Verificación
 
