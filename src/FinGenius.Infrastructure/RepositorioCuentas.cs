@@ -32,8 +32,18 @@ internal sealed class RepositorioCuentas(FinGeniusDbContext db, TimeProvider rel
     public Task<CuentaFinanciera?> Obtener(Guid titular, Guid id, bool incluirArchivadas, CancellationToken ct) =>
         Propias(titular, incluirArchivadas).SingleOrDefaultAsync(c => c.Id == id, ct);
 
-    public async Task<IReadOnlyList<CuentaFinanciera>> Listar(Guid titular, bool incluirArchivadas, CancellationToken ct) =>
-        await Propias(titular, incluirArchivadas).AsNoTracking().OrderBy(c => c.Datos.Nombre).ThenBy(c => c.Id).ToListAsync(ct);
+    public async Task<VistaCuenta[]> Consultar(Guid titular, Guid? id, bool incluirArchivadas, CancellationToken ct)
+    {
+        var filas = await Propias(titular, incluirArchivadas).AsNoTracking()
+            .Where(c => id == null || c.Id == id).OrderBy(c => c.Datos.Nombre).ThenBy(c => c.Id)
+            .Select(c => new
+            {
+                Cuenta = c,
+                Neto = db.Set<Transaccion>().Where(t => t.CuentaId == c.Id && t.Estado == "confirmada")
+                    .Sum(t => t.Tipo == "ingreso" ? t.Monto : -t.Monto)
+            }).ToArrayAsync(ct);
+        return [.. filas.Select(f => VistaCuenta.De(f.Cuenta, f.Neto))];
+    }
 
     public async Task<bool> Crear(CuentaFinanciera cuenta, CancellationToken ct)
     {
@@ -54,12 +64,18 @@ internal sealed class RepositorioCuentas(FinGeniusDbContext db, TimeProvider rel
 
     public async Task Guardar(CuentaFinanciera cuenta, DatosCuenta anteriores, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT id FROM usuario WHERE id = {cuenta.UsuarioId} FOR UPDATE", ct);
+        if (anteriores.Moneda != cuenta.Datos.Moneda &&
+            await db.Set<Transaccion>().IgnoreQueryFilters().AnyAsync(t => t.CuentaId == cuenta.Id, ct))
+            throw new ConflictoCuentaException("No puedes cambiar la moneda de una cuenta con movimientos.");
         var accion = cuenta.Estado == "archivada" ? "archivar" : "editar";
         var cambio = JsonSerializer.Serialize(new { anteriores, actuales = cuenta.Datos, cuenta.Estado });
         db.Add(new RegistroHistorial(cuenta, accion, cambio, reloj));
         try
         {
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {

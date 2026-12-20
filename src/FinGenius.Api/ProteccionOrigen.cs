@@ -3,7 +3,8 @@ internal static class ProteccionOrigen
 {
     public static bool EsRutaPrivada(PathString ruta) =>
         ruta.StartsWithSegments("/api/identidad") || ruta.StartsWithSegments("/api/cuentas") ||
-        ruta.StartsWithSegments("/api/categorias") || ruta.StartsWithSegments("/api/etiquetas");
+        ruta.StartsWithSegments("/api/categorias") || ruta.StartsWithSegments("/api/etiquetas") ||
+        ruta.StartsWithSegments("/api/transacciones");
 
     public static void UsarProteccionOrigen(this WebApplication app)
     {

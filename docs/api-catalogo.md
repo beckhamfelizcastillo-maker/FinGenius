@@ -39,7 +39,8 @@ con el identificador real de otra categoría activa del mismo tipo.
 { "reasignarAId": "17000000-0000-4000-8000-000000000001" }
 ```
 
-HU17 guarda el destino. La integración con los movimientos corresponde a HU07. Repetir la desactivación
+Con destino, las transacciones no anuladas y sus partidas activas se reasignan dentro de la misma operación.
+Sin destino, los movimientos conservan la referencia histórica. Una categoría en uso no puede cambiar de tipo. Repetir la desactivación
 con el mismo destino devuelve 204 sin otra entrada en el historial. Cambiar ese destino devuelve 409.
 
 ## Etiquetas

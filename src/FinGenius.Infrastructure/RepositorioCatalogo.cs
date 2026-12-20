@@ -63,6 +63,13 @@ internal sealed class RepositorioCatalogo(FinGeniusDbContext db, TimeProvider re
         }
     }
 
+    public Task<bool> TieneMovimientos(Guid categoriaId, CancellationToken ct) =>
+        db.Set<Transaccion>().IgnoreQueryFilters().AnyAsync(t => t.CategoriaId == categoriaId ||
+            t.Partes.Any(p => p.Activa && p.CategoriaId == categoriaId), ct);
+
+    public Task Reasignar(Guid titular, Guid categoriaId, Guid destino, CancellationToken ct) =>
+        new RepositorioTransacciones(db, reloj).Reasignar(titular, categoriaId, destino, ct);
+
     public void Registrar(Categoria categoria, VistaCategoria? anterior, string accion)
     {
         if (anterior is null)

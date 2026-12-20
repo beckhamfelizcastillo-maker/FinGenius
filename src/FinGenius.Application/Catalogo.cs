@@ -43,6 +43,8 @@ public interface IRepositorioCatalogo
     Task<Etiqueta[]> Etiquetas(Guid titular, bool incluirArchivadas, CancellationToken ct);
     Task<Etiqueta?> EtiquetaPropia(Guid titular, Guid id, CancellationToken ct);
     Task<T> Modificar<T>(Guid titular, Func<Task<T>> operacion, CancellationToken ct);
+    Task<bool> TieneMovimientos(Guid categoriaId, CancellationToken ct);
+    Task Reasignar(Guid titular, Guid categoriaId, Guid destino, CancellationToken ct);
     void Registrar(Categoria categoria, VistaCategoria? anterior, string accion);
     void Registrar(Etiqueta etiqueta, VistaEtiqueta? anterior, string accion);
 }

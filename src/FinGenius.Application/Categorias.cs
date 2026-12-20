@@ -30,6 +30,8 @@ public sealed class Categorias(IRepositorioCatalogo repo)
             if (categoria.Tipo != entrada.Tipo && visibles.Any(c =>
                 (c.Activa && c.CategoriaPadreId == id) || c.ReasignarAId == id))
                 throw new ConflictoCatalogoException("La categoría tiene subcategorías activas o reasignaciones.");
+            if (categoria.Tipo != entrada.Tipo && await repo.TieneMovimientos(id, ct))
+                throw new ConflictoCatalogoException("La categoría ya tiene movimientos registrados.");
             ValidarPadre(visibles, entrada, id);
             var anterior = VistaCategoria.De(categoria);
             categoria.Actualizar(entrada.Nombre, entrada.Tipo, entrada.CategoriaPadreId);
@@ -59,6 +61,8 @@ public sealed class Categorias(IRepositorioCatalogo repo)
                 throw new ConflictoCatalogoException("Selecciona otra categoría activa del mismo tipo.");
 
             var anterior = VistaCategoria.De(categoria);
+            if (destinoId is Guid destino)
+                await repo.Reasignar(titular, id, destino, ct);
             categoria.Desactivar(destinoId);
             repo.Registrar(categoria, anterior, "desactivar");
             return true;

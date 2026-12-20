@@ -22,11 +22,15 @@ public sealed class RegistroHistorial
     public RegistroHistorial(Etiqueta etiqueta, string accion, string cambio, TimeProvider reloj)
         : this(etiqueta.UsuarioId, accion, cambio, reloj) => EtiquetaId = etiqueta.Id;
 
+    public RegistroHistorial(Transaccion transaccion, Guid autor, string accion, string cambio, TimeProvider reloj)
+        : this(autor, accion, cambio, reloj) => TransaccionId = transaccion.Id;
+
     public Guid Id { get; private set; } = Guid.NewGuid();
     public Guid AutorId { get; private set; }
     public Guid? CuentaId { get; private set; }
     public Guid? CategoriaId { get; private set; }
     public Guid? EtiquetaId { get; private set; }
+    public Guid? TransaccionId { get; private set; }
     public string Accion { get; private set; } = null!;
     public string Cambio { get; private set; } = null!;
     public DateTimeOffset Fecha { get; private set; }

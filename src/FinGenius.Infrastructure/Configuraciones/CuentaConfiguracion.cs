@@ -44,7 +44,8 @@ internal sealed class HistorialConfiguracion : IEntityTypeConfiguration<Registro
     public void Configure(EntityTypeBuilder<RegistroHistorial> b)
     {
         b.ToTable("registro_historial", t => t.HasCheckConstraint("ck_historial_objeto",
-            "num_nonnulls(cuenta_id, categoria_id, etiqueta_id) = 1"));
+            "num_nonnulls(cuenta_id, categoria_id, etiqueta_id, transaccion_id) = 1"));
+        b.HasOne<Transaccion>().WithMany().HasForeignKey(x => x.TransaccionId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Categoria>().WithMany().HasForeignKey(x => x.CategoriaId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Etiqueta>().WithMany().HasForeignKey(x => x.EtiquetaId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Accion).HasMaxLength(30);

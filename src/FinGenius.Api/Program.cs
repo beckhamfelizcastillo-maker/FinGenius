@@ -14,6 +14,7 @@ builder.Services.AgregarLlavero(builder.Configuration, builder.Environment);
 builder.Services.AgregarAccesoApi();
 builder.Services.AgregarCuentas();
 builder.Services.AgregarCatalogo();
+builder.Services.AgregarTransacciones();
 builder.Services.AgregarRecuperacionApi();
 builder.Services.AgregarAutenticacion();
 builder.Services.AgregarGoogle(builder.Configuration);
@@ -59,6 +60,7 @@ app.UseAuthorization();
 app.MapearAcceso();
 app.MapearCuentas();
 app.MapearCatalogo();
+app.MapearTransacciones();
 app.MapearRecuperacion();
 app.MapearGoogle();
 

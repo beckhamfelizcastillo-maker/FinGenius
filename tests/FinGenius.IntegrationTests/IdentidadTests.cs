@@ -159,6 +159,10 @@ public sealed class IdentidadTests(PostgresFixture postgres)
     [InlineData("cuenta_financiera", "INSERT,SELECT,UPDATE")]
     [InlineData("categoria", "INSERT,SELECT,UPDATE")]
     [InlineData("etiqueta", "INSERT,SELECT,UPDATE")]
+    [InlineData("transaccion", "INSERT,SELECT,UPDATE")]
+    [InlineData("transaccion_etiqueta", "INSERT,SELECT,UPDATE")]
+    [InlineData("parte_transaccion", "INSERT,SELECT,UPDATE")]
+    [InlineData("historial_transaccion", "SELECT")]
     [InlineData("registro_historial", "INSERT")]
     [InlineData("historial_migraciones", "")]
     public async Task App_solo_tiene_los_permisos_de_tabla_previstos(string tabla, string esperados)

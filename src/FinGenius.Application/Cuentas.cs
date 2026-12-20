@@ -27,27 +27,26 @@ public sealed class ValidadorCuenta : AbstractValidator<SolicitudCuenta>
 
 public sealed record VistaCuenta(Guid Id, string Estado, DatosCuenta Datos, decimal SaldoActual)
 {
-    // Hasta HU07 no existen movimientos confirmados que sumar al saldo inicial.
-    public static VistaCuenta De(CuentaFinanciera cuenta) =>
-        new(cuenta.Id, cuenta.Estado, cuenta.Datos, cuenta.Datos.SaldoInicial);
+    public static VistaCuenta De(CuentaFinanciera cuenta, decimal neto) =>
+        new(cuenta.Id, cuenta.Estado, cuenta.Datos, cuenta.Datos.SaldoInicial + neto);
 }
 
 public interface IRepositorioCuentas
 {
     Task<bool> Crear(CuentaFinanciera cuenta, CancellationToken ct);
     Task<CuentaFinanciera?> Obtener(Guid titular, Guid id, bool incluirArchivadas, CancellationToken ct);
-    Task<IReadOnlyList<CuentaFinanciera>> Listar(Guid titular, bool incluirArchivadas, CancellationToken ct);
+    Task<VistaCuenta[]> Consultar(Guid titular, Guid? id, bool incluirArchivadas, CancellationToken ct);
     Task Guardar(CuentaFinanciera cuenta, DatosCuenta anteriores, CancellationToken ct);
 }
 
-public sealed class ConflictoCuentaException : Exception;
+public sealed class ConflictoCuentaException(string mensaje = "La cuenta cambió. Vuelve a consultarla.") : Exception(mensaje);
 
 public sealed class CrearCuenta(IRepositorioCuentas repositorio)
 {
     public async Task<VistaCuenta?> Ejecutar(Guid titular, DatosCuenta datos, CancellationToken ct)
     {
         var cuenta = new CuentaFinanciera(titular, datos);
-        return await repositorio.Crear(cuenta, ct) ? VistaCuenta.De(cuenta) : null;
+        return await repositorio.Crear(cuenta, ct) ? VistaCuenta.De(cuenta, 0) : null;
     }
 }
 
@@ -63,7 +62,7 @@ public sealed class EditarCuenta(IRepositorioCuentas repositorio)
         cuenta.Editar(datos);
         if (anteriores != cuenta.Datos)
             await repositorio.Guardar(cuenta, anteriores, ct);
-        return VistaCuenta.De(cuenta);
+        return (await repositorio.Consultar(titular, id, false, ct)).SingleOrDefault();
     }
 }
 
@@ -86,8 +85,8 @@ public sealed class ArchivarCuenta(IRepositorioCuentas repositorio)
 public sealed class ConsultarCuentas(IRepositorioCuentas repositorio)
 {
     public async Task<VistaCuenta?> Obtener(Guid titular, Guid id, CancellationToken ct) =>
-        await repositorio.Obtener(titular, id, false, ct) is { } cuenta ? VistaCuenta.De(cuenta) : null;
+        (await repositorio.Consultar(titular, id, false, ct)).SingleOrDefault();
 
-    public async Task<VistaCuenta[]> Listar(Guid titular, bool incluirArchivadas, CancellationToken ct) =>
-        [.. (await repositorio.Listar(titular, incluirArchivadas, ct)).Select(VistaCuenta.De)];
+    public Task<VistaCuenta[]> Listar(Guid titular, bool incluirArchivadas, CancellationToken ct) =>
+        repositorio.Consultar(titular, null, incluirArchivadas, ct);
 }

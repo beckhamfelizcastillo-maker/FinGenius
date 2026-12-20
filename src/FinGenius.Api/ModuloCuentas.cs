@@ -12,9 +12,9 @@ internal static class ModuloCuentas
             {
                 return await siguiente(contexto);
             }
-            catch (ConflictoCuentaException)
+            catch (ConflictoCuentaException error)
             {
-                return Results.Problem(statusCode: 409, title: "La cuenta cambió. Vuelve a consultarla.");
+                return Results.Problem(statusCode: 409, title: error.Message);
             }
         });
 

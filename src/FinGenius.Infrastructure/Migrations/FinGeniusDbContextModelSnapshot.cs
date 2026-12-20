@@ -329,6 +329,44 @@ namespace FinGenius.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FinGenius.Domain.ParteTransaccion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<Guid>("CategoriaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("categoria_id");
+
+                    b.Property<decimal>("Monto")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("monto");
+
+                    b.Property<Guid>("TransaccionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transaccion_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_parte_transaccion");
+
+                    b.HasIndex("CategoriaId")
+                        .HasDatabaseName("ix_parte_transaccion_categoria_id");
+
+                    b.HasIndex("TransaccionId")
+                        .HasDatabaseName("ix_parte_transaccion_transaccion_id");
+
+                    b.ToTable("parte_transaccion", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_parte_monto", "monto > 0");
+                        });
+                });
+
             modelBuilder.Entity("FinGenius.Domain.RegistroHistorial", b =>
                 {
                     b.Property<Guid>("Id")
@@ -367,6 +405,10 @@ namespace FinGenius.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha");
 
+                    b.Property<Guid?>("TransaccionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transaccion_id");
+
                     b.HasKey("Id")
                         .HasName("pk_registro_historial");
 
@@ -382,9 +424,12 @@ namespace FinGenius.Infrastructure.Migrations
                     b.HasIndex("EtiquetaId")
                         .HasDatabaseName("ix_registro_historial_etiqueta_id");
 
+                    b.HasIndex("TransaccionId")
+                        .HasDatabaseName("ix_registro_historial_transaccion_id");
+
                     b.ToTable("registro_historial", null, t =>
                         {
-                            t.HasCheckConstraint("ck_historial_objeto", "num_nonnulls(cuenta_id, categoria_id, etiqueta_id) = 1");
+                            t.HasCheckConstraint("ck_historial_objeto", "num_nonnulls(cuenta_id, categoria_id, etiqueta_id, transaccion_id) = 1");
                         });
                 });
 
@@ -504,6 +549,123 @@ namespace FinGenius.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_token_acceso_tipo", "tipo IN ('verificar_correo', 'mfa_alta', 'mfa_login', 'recuperacion', 'totp_usado', 'correo_fallo')");
                         });
+                });
+
+            modelBuilder.Entity("FinGenius.Domain.Transaccion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CategoriaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("categoria_id");
+
+                    b.Property<string>("Comercio")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("comercio");
+
+                    b.Property<DateTimeOffset?>("ConfirmadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmada_en");
+
+                    b.Property<Guid>("CuentaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cuenta_id");
+
+                    b.Property<string>("Descripcion")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<Guid?>("DuplicadoDeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("duplicado_de_id");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha");
+
+                    b.Property<decimal>("Monto")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("monto");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_anulacion");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transaccion");
+
+                    b.HasIndex("CategoriaId")
+                        .HasDatabaseName("ix_transaccion_categoria_id");
+
+                    b.HasIndex("DuplicadoDeId")
+                        .HasDatabaseName("ix_transaccion_duplicado_de_id");
+
+                    b.HasIndex("CuentaId", "Fecha", "Id")
+                        .HasDatabaseName("ix_transaccion_cuenta_id_fecha_id");
+
+                    b.HasIndex("CuentaId", "Monto", "Fecha")
+                        .HasDatabaseName("ix_transaccion_cuenta_id_monto_fecha");
+
+                    b.ToTable("transaccion", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_transaccion_anulacion", "(estado = 'anulada') = (motivo_anulacion IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_transaccion_estado", "estado IN ('confirmada','por_revisar','anulada')");
+
+                            t.HasCheckConstraint("ck_transaccion_monto", "monto > 0");
+
+                            t.HasCheckConstraint("ck_transaccion_origen", "origen = 'manual'");
+
+                            t.HasCheckConstraint("ck_transaccion_tipo", "tipo IN ('ingreso', 'gasto')");
+                        });
+                });
+
+            modelBuilder.Entity("FinGenius.Domain.TransaccionEtiqueta", b =>
+                {
+                    b.Property<Guid>("TransaccionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transaccion_id");
+
+                    b.Property<Guid>("EtiquetaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("etiqueta_id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.HasKey("TransaccionId", "EtiquetaId")
+                        .HasName("pk_transaccion_etiqueta");
+
+                    b.HasIndex("EtiquetaId")
+                        .HasDatabaseName("ix_transaccion_etiqueta_etiqueta_id");
+
+                    b.ToTable("transaccion_etiqueta", (string)null);
                 });
 
             modelBuilder.Entity("FinGenius.Domain.Usuario", b =>
@@ -683,6 +845,23 @@ namespace FinGenius.Infrastructure.Migrations
                         .HasConstraintName("fk_etiqueta_usuarios_usuario_id");
                 });
 
+            modelBuilder.Entity("FinGenius.Domain.ParteTransaccion", b =>
+                {
+                    b.HasOne("FinGenius.Domain.Categoria", null)
+                        .WithMany()
+                        .HasForeignKey("CategoriaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_parte_transaccion_categoria_categoria_id");
+
+                    b.HasOne("FinGenius.Domain.Transaccion", null)
+                        .WithMany("Partes")
+                        .HasForeignKey("TransaccionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_parte_transaccion_transaccion_transaccion_id");
+                });
+
             modelBuilder.Entity("FinGenius.Domain.RegistroHistorial", b =>
                 {
                     b.HasOne("FinGenius.Domain.Usuario", null)
@@ -709,6 +888,12 @@ namespace FinGenius.Infrastructure.Migrations
                         .HasForeignKey("EtiquetaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_registro_historial_etiqueta_etiqueta_id");
+
+                    b.HasOne("FinGenius.Domain.Transaccion", null)
+                        .WithMany()
+                        .HasForeignKey("TransaccionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_registro_historial_transaccion_transaccion_id");
                 });
 
             modelBuilder.Entity("FinGenius.Domain.Sesion", b =>
@@ -729,6 +914,52 @@ namespace FinGenius.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_token_acceso_usuarios_usuario_id");
+                });
+
+            modelBuilder.Entity("FinGenius.Domain.Transaccion", b =>
+                {
+                    b.HasOne("FinGenius.Domain.Categoria", null)
+                        .WithMany()
+                        .HasForeignKey("CategoriaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transaccion_categoria_categoria_id");
+
+                    b.HasOne("FinGenius.Domain.CuentaFinanciera", null)
+                        .WithMany()
+                        .HasForeignKey("CuentaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transaccion_cuenta_financiera_cuenta_id");
+
+                    b.HasOne("FinGenius.Domain.Transaccion", null)
+                        .WithMany()
+                        .HasForeignKey("DuplicadoDeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transaccion_transaccion_duplicado_de_id");
+                });
+
+            modelBuilder.Entity("FinGenius.Domain.TransaccionEtiqueta", b =>
+                {
+                    b.HasOne("FinGenius.Domain.Etiqueta", null)
+                        .WithMany()
+                        .HasForeignKey("EtiquetaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transaccion_etiqueta_etiqueta_etiqueta_id");
+
+                    b.HasOne("FinGenius.Domain.Transaccion", null)
+                        .WithMany("Etiquetas")
+                        .HasForeignKey("TransaccionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transaccion_etiqueta_transaccion_transaccion_id");
+                });
+
+            modelBuilder.Entity("FinGenius.Domain.Transaccion", b =>
+                {
+                    b.Navigation("Etiquetas");
+
+                    b.Navigation("Partes");
                 });
 #pragma warning restore 612, 618
         }
