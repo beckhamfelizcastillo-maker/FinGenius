@@ -7,9 +7,12 @@ import { ArrowDownLeft, ArrowRight, ArrowUpRight, CircleAlert, WalletCards } fro
 import {
   cargarResumen,
   ErrorApi,
+  esCuentaDeuda,
   formatearDinero,
   formatearFecha,
+  negarDinero,
   nombreMovimiento,
+  nombresTipoCuenta,
   sumarDinero,
 } from "@/app/lib/finanzas-api";
 import type { Resumen, Moneda } from "@/app/lib/finanzas-api";
@@ -66,7 +69,9 @@ export function SummaryDashboard() {
 
   const saldos = Object.fromEntries(monedas.map((moneda) => [
     moneda,
-    sumarDinero(...resumen.cuentas.filter((cuenta) => cuenta.datos.moneda === moneda).map((cuenta) => cuenta.saldoActual)),
+    sumarDinero(...resumen.cuentas
+      .filter((cuenta) => cuenta.datos.moneda === moneda)
+      .map((cuenta) => esCuentaDeuda(cuenta.datos.tipo) ? negarDinero(cuenta.saldoActual) : cuenta.saldoActual)),
   ])) as Record<Moneda, string>;
   const ingresos = Object.fromEntries(monedas.map((moneda) => [moneda, resumen.totales[moneda].ingresos])) as Record<Moneda, string>;
   const gastos = Object.fromEntries(monedas.map((moneda) => [moneda, resumen.totales[moneda].gastos])) as Record<Moneda, string>;
@@ -89,11 +94,12 @@ export function SummaryDashboard() {
       <section aria-label="Saldo actual por moneda" className="balance-grid">
         {monedas.map((moneda) => {
           const cuentasMoneda = resumen.cuentas.filter((cuenta) => cuenta.datos.moneda === moneda);
+          const tieneDeuda = cuentasMoneda.some((cuenta) => esCuentaDeuda(cuenta.datos.tipo));
           return (
             <article className={`balance-card${moneda === "USD" ? " balance-card-usd" : ""}`} key={moneda}>
               <div className="balance-card-top"><span>Saldo disponible</span><span aria-hidden="true" className="balance-icon"><WalletCards size={20} /></span></div>
               <p className="balance-value">{formatearDinero(saldos[moneda], moneda)}</p>
-              <p className="balance-note">{cuentasMoneda.length} {cuentasMoneda.length === 1 ? "cuenta" : "cuentas"} en {moneda}</p>
+              <p className="balance-note">{cuentasMoneda.length} {cuentasMoneda.length === 1 ? "cuenta" : "cuentas"} en {moneda}{tieneDeuda ? " (descuenta deuda)" : ""}</p>
             </article>
           );
         })}
@@ -109,6 +115,37 @@ export function SummaryDashboard() {
           <div className="period-amounts">{monedas.map((moneda) => <div key={moneda}><small>{moneda}</small><strong><MonedaLista moneda={moneda} valores={gastos} /></strong></div>)}</div>
         </article>
       </section>
+
+      {resumen.cuentas.length > 0 ? (
+        <section aria-labelledby="accounts-summary-title" className="recent-section">
+          <div className="section-heading">
+            <div><p className="eyebrow">CUENTAS ACTIVAS</p><h2 id="accounts-summary-title">Tus cuentas</h2></div>
+            <Link className="inline-link" href="/cuentas">Gestionar cuentas <ArrowRight aria-hidden="true" size={16} /></Link>
+          </div>
+          <div className="table-scroll">
+            <table className="movement-table recent-table">
+              <caption className="visually-hidden">Cuentas activas con su saldo o deuda actual</caption>
+              <thead><tr><th scope="col">Cuenta</th><th scope="col">Tipo</th><th scope="col">Moneda</th><th scope="col">Saldo / Deuda</th></tr></thead>
+              <tbody>
+                {resumen.cuentas.map((cuenta) => {
+                  const deuda = esCuentaDeuda(cuenta.datos.tipo);
+                  return (
+                    <tr key={cuenta.id}>
+                      <td><span><strong>{cuenta.datos.nombre}</strong>{cuenta.datos.ultimosCuatro ? <small>•••• {cuenta.datos.ultimosCuatro}</small> : null}</span></td>
+                      <td>{nombresTipoCuenta[cuenta.datos.tipo]}</td>
+                      <td>{cuenta.datos.moneda}</td>
+                      <td className={`amount-cell${deuda ? " gasto" : " ingreso"}`}>
+                        <small>{deuda ? "Deuda" : "Saldo"}</small>
+                        {formatearDinero(cuenta.saldoActual, cuenta.datos.moneda)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       <section aria-labelledby="recent-title" className="recent-section">
         <div className="section-heading">

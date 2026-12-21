@@ -119,13 +119,11 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .form-switch a { color: var(--brand-blue); font-weight: 700; }
 .login-options { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; margin-top: -1px; }
 .login-options > a { color: var(--brand-blue); font-size: 14px; font-weight: 650; }
-.login-options .checkbox-row { font-size: 13px; }
 .google-button { align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); cursor: pointer; display: flex; font-weight: 650; gap: 11px; justify-content: center; min-height: 52px; padding: 0 14px; transition: background-color .18s ease, border-color .18s ease; width: 100%; }
 .google-button:hover { background: #faf9f6; border-color: #aeb5bd; }
 .register-google { margin-bottom: 15px; }
 .form-divider { align-items: center; color: var(--muted); display: flex; font-size: 13px; gap: 12px; justify-content: center; margin: 0 0 15px; }
 .form-divider::before, .form-divider::after { background: var(--line); content: ""; flex: 1; height: 1px; }
-.demo-error-button { font-size: 14px; min-height: 45px; margin-top: -9px; }
 .recovery-submit { max-width: 245px; }
 .form-message { border: 1px solid transparent; border-radius: 8px; font-size: 14px; line-height: 1.55; margin: 0 0 18px; padding: 13px 15px; }
 .form-message.success { background: #e5f3eb; border-color: #c7e6d3; color: #185e3e; }
@@ -152,32 +150,19 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .otp-card { padding-top: 27px; }
 .otp-icon { align-items: center; background: var(--blue-soft); border-radius: 16px; color: var(--brand-blue); display: flex; height: 54px; justify-content: center; margin-bottom: 17px; width: 54px; }
 .otp-input { font-size: 22px; font-weight: 700; letter-spacing: .45em; padding-left: 20px; text-align: center; }
-.security-notice { align-items: flex-start; background: #fff0dd; border-radius: 8px; color: #784513; display: flex; font-size: 14px; gap: 10px; line-height: 1.5; padding: 13px 15px; }
-.security-notice svg { flex: 0 0 auto; margin-top: 1px; }
-.factor-progress { align-items: center; display: flex; gap: 8px; justify-content: space-between; margin-bottom: 25px; }
-.factor-progress span { border-top: 5px solid #dedbd2; color: var(--muted); flex: 1; font-size: 12px; font-weight: 650; padding-top: 8px; }
-.factor-progress .complete { border-color: var(--green); color: var(--ink); }
-.factor-progress .current { border-color: var(--brand-blue); color: var(--ink); }
-.factor-options { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; margin-bottom: 16px; }
-.factor-option { align-content: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); cursor: pointer; display: grid; gap: 5px; min-height: 110px; padding: 15px; text-align: left; }
-.factor-option svg, .factor-option-icon { color: var(--brand-blue); }
-.factor-option strong { font-size: 14px; }
-.factor-option span:last-child { color: var(--brand-blue); font-size: 13px; }
-.factor-option.selected { background: var(--blue-soft); border: 2px solid var(--brand-blue); padding: 14px; }
-.factor-option-icon { align-items: center; border: 1.8px solid currentColor; border-radius: 4px; display: flex; font-size: 14px; font-weight: 700; height: 22px; justify-content: center; width: 25px; }
 .setup-instructions { align-items: center; border: 1px solid var(--line); border-radius: 9px; display: flex; gap: 17px; margin: 0 0 17px; padding: 16px; }
 .setup-instructions strong { font-size: 14px; }
 .setup-instructions p { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 5px 0 0; }
-.qr-placeholder { background-color: white; background-image: repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%); background-position: 0 0; background-size: 12px 12px; border: 5px solid white; flex: 0 0 auto; height: 80px; outline: 1px solid var(--line); position: relative; width: 80px; }
-.qr-placeholder::before, .qr-placeholder::after { background: white; border: 5px solid var(--ink); content: ""; height: 18px; left: 2px; position: absolute; top: 2px; width: 18px; }
-.qr-placeholder::after { left: auto; right: 2px; }
-.backup-codes { background: #fff1df; border-radius: 8px; margin: 0 0 17px; padding: 14px; }
-.backup-codes > div:first-child { align-items: center; display: flex; justify-content: space-between; }
-.backup-codes > div:first-child strong { font-size: 14px; }
-.backup-codes .text-action { font-size: 13px; }
-.backup-code-list { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
-.backup-code-list code { background: #fff; border-radius: 5px; font-family: var(--font-body); font-size: 13px; font-weight: 700; padding: 5px 7px; }
-.backup-codes p { color: var(--muted); font-size: 12px; margin: 0; }
+
+.setup-instructions svg { flex: 0 0 auto; }
+.setup-instructions code { display: block; overflow-wrap: anywhere; }
+.setup-instructions > div { min-width: 0; }
+.finance-session { align-items: center; display: flex; gap: 16px; }
+.finance-session button { white-space: nowrap; }
+.backup-dialog { margin: auto; max-width: min(460px, calc(100% - 32px)); }
+.backup-dialog::backdrop { background: rgba(18, 29, 44, .56); }
+.backup-code-list { background: #fff1df; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px 12px; list-style: none; margin: 16px 0; padding: 14px; }
+.backup-code-list code { font-size: 14px; }
 
 /* Landing page */
 .landing-page { overflow: clip; }
@@ -373,18 +358,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   .password-checklist { gap: 7px 12px; }
   .password-checklist li { font-size: 11px; }
   .login-options { align-items: flex-start; flex-direction: column; }
-  .demo-error-button { margin-top: -7px; }
   .dark-info-card { min-height: 220px; }
   .access-footer { margin-top: 36px; }
   .access-footer, .motion-toggle { font-size: 12px; }
-  .factor-options { grid-template-columns: 1fr 1fr; }
-  .factor-option { min-height: 118px; padding: 11px; }
-  .factor-option.selected { padding: 10px; }
-  .factor-option strong { font-size: 12px; }
   .setup-instructions { align-items: flex-start; padding: 12px; }
-  .qr-placeholder { height: 64px; width: 64px; }
-  .factor-progress { gap: 6px; }
-  .factor-progress span { font-size: 10px; }
 }
 @media (max-width: 390px) {
   .landing-header { padding: 0 14px; }

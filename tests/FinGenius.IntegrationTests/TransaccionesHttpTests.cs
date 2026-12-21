@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FinGenius.Application;
 using FinGenius.Domain;
 using FinGenius.Infrastructure;
@@ -141,18 +142,20 @@ public sealed class TransaccionesHttpTests(PostgresFixture postgres) : IClassFix
     }
 
     [Fact]
-    public async Task Duplicados_simultaneos_solo_cuentan_una_vez_hasta_confirmar()
+    public async Task Duplicados_simultaneos_se_confirman_y_ambos_cuentan()
     {
         using var cliente = await Cliente();
         var cuenta = await Crear<VistaCuenta>(cliente, "/api/cuentas", Inicial with { Moneda = "USD" });
         var datos = new DatosTransaccion(cuenta.Id, "ingreso", 10, Fecha);
         var altas = await Task.WhenAll(Crear<VistaTransaccion>(cliente, Ruta, datos),
             Crear<VistaTransaccion>(cliente, Ruta, datos with { Fecha = Fecha.AddDays(2) }));
-        var pendiente = Assert.Single(altas, t => t.Estado == "por_revisar");
-        Assert.Equal(Assert.Single(altas, t => t.Estado == "confirmada").Id, pendiente.DuplicadoDeId);
-        Assert.Equal(1010, await Saldo(cliente, cuenta.Id));
-        using var confirmar = await cliente.PostAsJsonAsync($"{Ruta}/{pendiente.Id}/confirmar", new { }, Ct);
-        Assert.Equal(HttpStatusCode.OK, confirmar.StatusCode);
+        Assert.All(altas, t =>
+        {
+            Assert.Equal("confirmada", t.Estado);
+            Assert.NotNull(t.ConfirmadaEn);
+        });
+        var repetida = Assert.Single(altas, t => t.DuplicadoDeId.HasValue);
+        Assert.Equal(Assert.Single(altas, t => t.DuplicadoDeId == null).Id, repetida.DuplicadoDeId);
         Assert.Equal(1020, await Saldo(cliente, cuenta.Id));
         var otra = await Crear<VistaTransaccion>(cliente, Ruta, datos with { Fecha = Fecha.AddDays(5) });
         Assert.Equal("confirmada", otra.Estado);
@@ -227,7 +230,9 @@ public sealed class TransaccionesHttpTests(PostgresFixture postgres) : IClassFix
         Assert.Equal(HttpStatusCode.NoContent, archivo.StatusCode);
         using var intento = await cliente.PostAsJsonAsync(Ruta, datos, Ct);
         Assert.Equal(HttpStatusCode.NotFound, intento.StatusCode);
-        Assert.Equal(alta.Id, (await cliente.GetFromJsonAsync<VistaTransaccion>(ruta, Ct))!.Id);
+        using var anular = await cliente.PostAsJsonAsync(ruta + "/anular", new { motivo = "Corrección" }, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, anular.StatusCode);
+        Assert.Equal("confirmada", (await cliente.GetFromJsonAsync<VistaTransaccion>(ruta, Ct))!.Estado);
     }
 
     [Fact]
@@ -289,7 +294,7 @@ public sealed class TransaccionesHttpTests(PostgresFixture postgres) : IClassFix
     }
 
     [Fact]
-    public async Task Editar_el_monto_revisa_duplicados_y_confirmar_dos_veces_solo_cuenta_una()
+    public async Task Editar_el_monto_avisa_del_duplicado_y_conserva_la_confirmacion()
     {
         using var cliente = await Cliente();
         var cuenta = await Crear<VistaCuenta>(cliente, "/api/cuentas", Inicial);
@@ -300,10 +305,11 @@ public sealed class TransaccionesHttpTests(PostgresFixture postgres) : IClassFix
         var ruta = $"{Ruta}/{otra.Id}";
         using var editar = await cliente.PutAsJsonAsync(ruta, datos, Ct);
         Assert.Equal(HttpStatusCode.OK, editar.StatusCode);
-        var pendiente = await editar.Content.ReadFromJsonAsync<VistaTransaccion>(Ct);
-        Assert.Equal("por_revisar", pendiente!.Estado);
-        Assert.Equal(original.Id, pendiente.DuplicadoDeId);
-        Assert.Equal(960, await Saldo(cliente, cuenta.Id));
+        var editada = await editar.Content.ReadFromJsonAsync<VistaTransaccion>(Ct);
+        Assert.Equal("confirmada", editada!.Estado);
+        Assert.Equal(original.Id, editada.DuplicadoDeId);
+        Assert.Equal(otra.ConfirmadaEn!.Value, editada.ConfirmadaEn!.Value, TimeSpan.FromMicroseconds(1)); // PostgreSQL guarda microsegundos.
+        Assert.Equal(920, await Saldo(cliente, cuenta.Id));
         for (var i = 0; i < 2; i++)
         {
             using var confirmar = await cliente.PostAsJsonAsync(ruta + "/confirmar", new { }, Ct);
@@ -311,7 +317,74 @@ public sealed class TransaccionesHttpTests(PostgresFixture postgres) : IClassFix
         }
         Assert.Equal(920, await Saldo(cliente, cuenta.Id));
         var historial = await cliente.GetFromJsonAsync<CambioTransaccion[]>(ruta + "/historial", Ct);
-        Assert.Equal(["crear", "editar", "confirmar"], historial!.Select(c => c.Accion));
+        Assert.Equal(["crear", "editar"], historial!.Select(c => c.Accion));
+    }
+
+    [Theory]
+    [InlineData("tarjeta_credito")]
+    [InlineData("prestamo")]
+    public async Task El_saldo_de_deuda_sube_con_gastos_y_baja_con_ingresos(string tipo)
+    {
+        using var cliente = await Cliente();
+        var cuenta = await Crear<VistaCuenta>(cliente, "/api/cuentas", Inicial with { Tipo = tipo });
+        Assert.Equal(1000, cuenta.SaldoActual);
+        Assert.Equal(1000, await Saldo(cliente, cuenta.Id));
+        var datos = new DatosTransaccion(cuenta.Id, "gasto", 20.1234m, Fecha);
+        var gasto = await Crear<VistaTransaccion>(cliente, Ruta, datos);
+        var deuda = await Saldo(cliente, cuenta.Id);
+        Assert.Equal(1020.1234m, deuda);
+        Assert.True(deuda.Scale <= 4, "La API debe devolver hasta cuatro decimales.");
+        await Crear<VistaTransaccion>(cliente, Ruta, datos with { Tipo = "ingreso", Monto = 100 });
+        Assert.Equal(920.1234m, await Saldo(cliente, cuenta.Id));
+        using var baja = await cliente.PostAsJsonAsync($"{Ruta}/{gasto.Id}/anular", new { motivo = "Corrección" }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, baja.StatusCode);
+        Assert.Equal(900, await Saldo(cliente, cuenta.Id));
+    }
+
+    [Fact]
+    public async Task La_fecha_del_movimiento_respeta_la_apertura_al_crear_y_cambiar_fecha_o_cuenta()
+    {
+        using var cliente = await Cliente();
+        var cuenta = await Crear<VistaCuenta>(cliente, "/api/cuentas", Inicial with { FechaApertura = Fecha });
+        var otra = await Crear<VistaCuenta>(cliente, "/api/cuentas", Inicial with { FechaApertura = Fecha.AddDays(1) });
+        var datos = new DatosTransaccion(cuenta.Id, "gasto", 10, Fecha);
+        var anterior = datos with { Fecha = Fecha.AddDays(-1) };
+        using var crearAntes = await cliente.PostAsJsonAsync(Ruta, anterior, Ct);
+        var alta = await Crear<VistaTransaccion>(cliente, Ruta, datos);
+        var ruta = $"{Ruta}/{alta.Id}";
+        using var cambiarFecha = await cliente.PutAsJsonAsync(ruta, anterior, Ct);
+        using var cambiarCuenta = await cliente.PutAsJsonAsync(ruta, datos with { CuentaId = otra.Id }, Ct);
+        foreach (var respuesta in new[] { crearAntes, cambiarFecha, cambiarCuenta })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+            var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            Assert.Equal(1, problema.GetProperty("errors").GetProperty("fecha").GetArrayLength());
+        }
+
+        await using var db = postgres.App();
+        await db.Database.ExecuteSqlAsync($"UPDATE transaccion SET fecha = {anterior.Fecha} WHERE id = {alta.Id}", Ct);
+        using var editarImporte = await cliente.PutAsJsonAsync(ruta, anterior with { Monto = 25 }, Ct);
+        Assert.Equal(HttpStatusCode.OK, editarImporte.StatusCode);
+        Assert.Equal(975, await Saldo(cliente, cuenta.Id));
+    }
+
+    [Fact]
+    public async Task La_apertura_puede_coincidir_con_el_primer_movimiento_no_anulado()
+    {
+        using var cliente = await Cliente();
+        var cuenta = await Crear<VistaCuenta>(cliente, "/api/cuentas", Inicial);
+        var datos = new DatosTransaccion(cuenta.Id, "gasto", 10, Fecha);
+        var primero = await Crear<VistaTransaccion>(cliente, Ruta, datos);
+        await Crear<VistaTransaccion>(cliente, Ruta, datos with { Fecha = Fecha.AddDays(1) });
+        var ruta = $"/api/cuentas/{cuenta.Id}";
+        var nueva = Inicial with { FechaApertura = Fecha.AddDays(1) };
+        using var conflicto = await cliente.PutAsJsonAsync(ruta, nueva, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, conflicto.StatusCode);
+        using var baja = await cliente.PostAsJsonAsync($"{Ruta}/{primero.Id}/anular", new { motivo = "Corrección" }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, baja.StatusCode);
+        using var editar = await cliente.PutAsJsonAsync(ruta, nueva, Ct);
+        Assert.Equal(HttpStatusCode.OK, editar.StatusCode);
+        Assert.Equal(nueva.FechaApertura, (await editar.Content.ReadFromJsonAsync<VistaCuenta>(Ct))!.Datos.FechaApertura);
     }
 
     [Fact]

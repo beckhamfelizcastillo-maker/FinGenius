@@ -25,11 +25,7 @@ public sealed class ValidadorCuenta : AbstractValidator<SolicitudCuenta>
     }
 }
 
-public sealed record VistaCuenta(Guid Id, string Estado, DatosCuenta Datos, decimal SaldoActual)
-{
-    public static VistaCuenta De(CuentaFinanciera cuenta, decimal neto) =>
-        new(cuenta.Id, cuenta.Estado, cuenta.Datos, cuenta.Datos.SaldoInicial + neto);
-}
+public sealed record VistaCuenta(Guid Id, string Estado, DatosCuenta Datos, decimal SaldoActual);
 
 public interface IRepositorioCuentas
 {
@@ -46,7 +42,7 @@ public sealed class CrearCuenta(IRepositorioCuentas repositorio)
     public async Task<VistaCuenta?> Ejecutar(Guid titular, DatosCuenta datos, CancellationToken ct)
     {
         var cuenta = new CuentaFinanciera(titular, datos);
-        return await repositorio.Crear(cuenta, ct) ? VistaCuenta.De(cuenta, 0) : null;
+        return await repositorio.Crear(cuenta, ct) ? new(cuenta.Id, cuenta.Estado, cuenta.Datos, cuenta.Datos.SaldoInicial) : null;
     }
 }
 

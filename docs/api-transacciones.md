@@ -36,6 +36,7 @@ Sustituye los UUID de ejemplo por identificadores de la sesión actual.
 ```
 
 - Son obligatorios `cuentaId`, `tipo` (`ingreso` o `gasto`), `monto` positivo y `fecha` no futura.
+- La fecha puede coincidir con `fechaApertura` de la cuenta o ser posterior. Al editar, esta regla se aplica si cambia la fecha o la cuenta.
 - El monto admite 15 enteros y 4 decimales. La cuenta determina la moneda. Muestra el signo según el tipo.
 - Si se incluyen partidas, deben ser positivas, tener categoría y sumar el total. Solo el total afecta al saldo.
 - PUT reemplaza el formulario. Omitir categorías, etiquetas o partidas las desvincula del movimiento. Sus cambios quedan en el historial.
@@ -48,13 +49,14 @@ La respuesta incluye los campos del formulario y además `id`, `cuenta` (nombre)
 
 ## Duplicados, saldos e historial
 
-Un registro manual se confirma al guardarlo salvo que coincida con otro movimiento no anulado de la misma cuenta
-y monto a dos días o menos de distancia. En ese caso llega con `estado: "por_revisar"` y `duplicadoDeId`.
-Muestra las dos opciones al usuario. Para conservarlo envía `{}` a confirmar. Para anularlo envía
-`{"motivo":"Registro duplicado"}` a anular. La anulación exige un motivo de 1 a 500 caracteres.
+Un registro manual se guarda como `confirmada` tanto al crear como al editar y cuenta en el saldo.
+Si coincide con otro movimiento no anulado de la misma cuenta y monto a dos días o menos de distancia,
+`duplicadoDeId` identifica el posible duplicado como aviso. Para anularlo envía
+`{"motivo":"Registro duplicado"}`. La anulación exige un motivo de 1 a 500 caracteres.
+`por_revisar` y el endpoint de confirmación quedan disponibles para los movimientos pendientes.
 
 Solo las transacciones confirmadas afectan el saldo. Al cambiar monto, fecha o cuenta se comprueban de nuevo los duplicados.
-Las anuladas quedan en el historial y ya no admiten edición ni confirmación. Repetir la anulación conserva el primer motivo.
+Las anuladas quedan en el historial y ya no admiten edición ni confirmación. En una cuenta activa, repetir la anulación conserva el primer motivo.
 El historial devuelve una lista con `autorId`, `fecha`, `accion` y `cambio` con las versiones `anterior` y `actual`.
 Al crear, `anterior` vale null. Archivar una cuenta conserva la consulta de sus movimientos.
 
@@ -80,6 +82,7 @@ Para mostrar «Cargar más», comprueba si `pagina * tamano < total`.
 ## Errores
 
 - 400 si fallan el formulario, el motivo o los filtros.
+- 400 con `errors.fecha` si la fecha es anterior a la de apertura al crear o al cambiar de fecha o cuenta.
 - 401 sin sesión, 403 por origen no permitido, 415 si falta contenido JSON en una escritura.
 - 404 si el movimiento no existe o no pertenece al titular, o la cuenta de destino no está disponible.
-- 409 para referencias de catálogo incompatibles o cambios que el estado del movimiento o de la cuenta impide.
+- 409 para referencias de catálogo incompatibles o cambios que el estado del movimiento o de la cuenta impide, incluida la anulación en una cuenta archivada.

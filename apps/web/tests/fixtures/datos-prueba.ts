@@ -35,33 +35,115 @@ function desplazarDia(fecha: string, dias: number) {
   return `${valor.getUTCFullYear()}-${String(valor.getUTCMonth() + 1).padStart(2, "0")}-${String(valor.getUTCDate()).padStart(2, "0")}`;
 }
 
+export type DatoCuentaPrueba = {
+  id: string;
+  estado: "activa" | "archivada";
+  datos: {
+    nombre: string;
+    tipo: "ahorro" | "corriente" | "efectivo" | "billetera_digital" | "tarjeta_credito" | "prestamo";
+    moneda: "DOP" | "USD";
+    saldoInicial: number;
+    fechaApertura: string;
+    institucion: string | null;
+    ultimosCuatro: string | null;
+    diaCorte: number | null;
+    diaPago: number | null;
+    pagoMinimo: number | null;
+    limiteCredito: number | null;
+    cuotasPactadas: number | null;
+  };
+  saldoActual: number;
+};
+
+export type DatoCategoriaPrueba = {
+  id: string;
+  nombre: string;
+  tipo: "ingreso" | "gasto";
+  categoriaPadreId: string | null;
+  esSistema: boolean;
+  activa: boolean;
+  reasignarAId: string | null;
+};
+
+export type DatoEtiquetaPrueba = {
+  id: string;
+  nombre: string;
+  activa: boolean;
+};
+
 const ahora = new Date().toISOString();
 const hoy = fechaHoy();
+const aperturaBase = desplazarDia(hoy, -30);
 
 export const datosPrueba = {
   cuentas: [
     {
       id: "10000000-0000-4000-8000-000000000001",
       estado: "activa",
-      datos: { nombre: "Nómina", tipo: "corriente", moneda: "DOP", saldoInicial: 8000 },
+      datos: {
+        nombre: "Nómina",
+        tipo: "corriente",
+        moneda: "DOP",
+        saldoInicial: 8000,
+        fechaApertura: aperturaBase,
+        institucion: "Banco Ejemplo",
+        ultimosCuatro: "0123",
+        diaCorte: null,
+        diaPago: null,
+        pagoMinimo: null,
+        limiteCredito: null,
+        cuotasPactadas: null,
+      },
       saldoActual: 8400.25,
     },
     {
       id: "10000000-0000-4000-8000-000000000002",
       estado: "activa",
-      datos: { nombre: "Ahorros", tipo: "ahorro", moneda: "USD", saldoInicial: 500 },
+      datos: {
+        nombre: "Ahorros",
+        tipo: "ahorro",
+        moneda: "USD",
+        saldoInicial: 500,
+        fechaApertura: aperturaBase,
+        institucion: null,
+        ultimosCuatro: null,
+        diaCorte: null,
+        diaPago: null,
+        pagoMinimo: null,
+        limiteCredito: null,
+        cuotasPactadas: null,
+      },
       saldoActual: 510,
     },
-  ],
+    {
+      id: "10000000-0000-4000-8000-000000000003",
+      estado: "activa",
+      datos: {
+        nombre: "Tarjeta Visa",
+        tipo: "tarjeta_credito",
+        moneda: "DOP",
+        saldoInicial: 1500,
+        fechaApertura: aperturaBase,
+        institucion: "Banco Ejemplo",
+        ultimosCuatro: "4242",
+        diaCorte: 15,
+        diaPago: 5,
+        pagoMinimo: 500,
+        limiteCredito: 50000,
+        cuotasPactadas: null,
+      },
+      saldoActual: 1500,
+    },
+  ] satisfies DatoCuentaPrueba[],
   categorias: [
     { id: "20000000-0000-4000-8000-000000000001", nombre: "Alimentación", tipo: "gasto", categoriaPadreId: null, esSistema: true, activa: true, reasignarAId: null },
     { id: "20000000-0000-4000-8000-000000000002", nombre: "Transporte", tipo: "gasto", categoriaPadreId: null, esSistema: true, activa: true, reasignarAId: null },
     { id: "20000000-0000-4000-8000-000000000003", nombre: "Salario", tipo: "ingreso", categoriaPadreId: null, esSistema: true, activa: true, reasignarAId: null },
-  ],
+  ] satisfies DatoCategoriaPrueba[],
   etiquetas: [
     { id: "30000000-0000-4000-8000-000000000001", nombre: "Personal", activa: true },
     { id: "30000000-0000-4000-8000-000000000002", nombre: "Trabajo", activa: true },
-  ],
+  ] satisfies DatoEtiquetaPrueba[],
   movimientos: [
     {
       id: "40000000-0000-4000-8000-000000000001", cuentaId: "10000000-0000-4000-8000-000000000001", cuenta: "Nómina", moneda: "DOP", tipo: "gasto", monto: 250, fecha: hoy,

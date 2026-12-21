@@ -1,17 +1,48 @@
 export type Moneda = "DOP" | "USD";
 export type TipoMovimiento = "ingreso" | "gasto";
 export type EstadoMovimiento = "confirmada" | "por_revisar" | "anulada";
+export type TipoCuenta =
+  | "ahorro"
+  | "corriente"
+  | "efectivo"
+  | "billetera_digital"
+  | "tarjeta_credito"
+  | "prestamo";
+
+export type DatosCuenta = {
+  nombre: string;
+  tipo: TipoCuenta;
+  moneda: Moneda;
+  saldoInicial: string;
+  fechaApertura: string;
+  institucion: string | null;
+  ultimosCuatro: string | null;
+  diaCorte: number | null;
+  diaPago: number | null;
+  pagoMinimo: string | null;
+  limiteCredito: string | null;
+  cuotasPactadas: number | null;
+};
 
 export type Cuenta = {
   id: string;
   estado: "activa" | "archivada";
-  datos: {
-    nombre: string;
-    moneda: Moneda;
-    saldoInicial: string;
-  };
+  datos: DatosCuenta;
   saldoActual: string;
 };
+
+export const nombresTipoCuenta: Record<TipoCuenta, string> = {
+  corriente: "Cuenta corriente",
+  ahorro: "Cuenta de ahorro",
+  efectivo: "Efectivo",
+  billetera_digital: "Billetera digital",
+  tarjeta_credito: "Tarjeta de crédito",
+  prestamo: "Préstamo",
+};
+
+export function esCuentaDeuda(tipo: TipoCuenta): boolean {
+  return tipo === "tarjeta_credito" || tipo === "prestamo";
+}
 
 export type Categoria = {
   id: string;
@@ -111,6 +142,32 @@ async function decodificarJson<T>(respuesta: Response): Promise<T> {
   return JSON.parse(decimalesComoTexto) as T;
 }
 
+function mensajesDeErrores(errors?: Record<string, string[]>): string[] {
+  if (!errors) return [];
+  return Object.values(errors).flat().map((texto) => texto.trim()).filter(Boolean);
+}
+
+function mensajeProblema(status: number, problema: Problema): string {
+  const errores = mensajesDeErrores(problema.errors);
+  if (errores.length > 0) return errores.join(" ");
+  const texto = (problema.detail ?? problema.title ?? "").trim();
+  const generico = texto === "" || /^not found$/i.test(texto) || /^conflict$/i.test(texto) || /^bad request$/i.test(texto);
+  if (!generico) return texto;
+  if (status === 404) return "El registro no existe o ya no está disponible.";
+  if (status === 409) return "No se pudo completar la acción por un conflicto con el estado actual.";
+  if (status === 400) return "Revisa los campos indicados.";
+  return "No se pudo completar la solicitud.";
+}
+
+export function mensajeErrorApi(fallo: unknown, respaldo = "No se pudo completar la solicitud."): string {
+  if (fallo instanceof ErrorApi) {
+    const errores = mensajesDeErrores(fallo.errors);
+    if (errores.length > 0) return errores.join(" ");
+    return fallo.message || respaldo;
+  }
+  return fallo instanceof Error ? fallo.message : respaldo;
+}
+
 async function solicitar<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
   const respuesta = await fetch(ruta, {
     ...opciones,
@@ -131,7 +188,7 @@ async function solicitar<T>(ruta: string, opciones: RequestInit = {}): Promise<T
       // A response without a ProblemDetails body still has a useful status.
     }
     throw new ErrorApi(
-      problema.detail ?? problema.title ?? "No se pudo completar la solicitud.",
+      mensajeProblema(respuesta.status, problema),
       respuesta.status,
       problema.errors,
     );
@@ -141,13 +198,52 @@ async function solicitar<T>(ruta: string, opciones: RequestInit = {}): Promise<T
   return decodificarJson<T>(respuesta);
 }
 
+function serializarDecimales<T extends Record<string, unknown>>(
+  objeto: T,
+  campos: readonly (keyof T)[],
+): string {
+  const copia: Record<string, unknown> = { ...objeto };
+  const reemplazos: [string, string][] = [];
+  for (const campo of campos) {
+    const valor = objeto[campo];
+    if (typeof valor === "string") {
+      const marca = `__DEC_${String(campo)}__`;
+      copia[String(campo)] = marca;
+      reemplazos.push([`"${String(campo)}":"${marca}"`, `"${String(campo)}":${valor}`]);
+    }
+  }
+  let json = JSON.stringify(copia);
+  for (const [buscar, poner] of reemplazos) {
+    json = json.replace(buscar, poner);
+  }
+  return json;
+}
+
 function cuerpoTransaccion(datos: DatosTransaccion): string {
   if (!/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/.test(datos.monto)) {
     throw new Error("El monto debe tener hasta cuatro decimales.");
   }
-  const marca = "__MONTO_DECIMAL_EXACTO__";
-  const json = JSON.stringify({ ...datos, monto: marca });
-  return json.replace(`"monto":"${marca}"`, `"monto":${datos.monto}`);
+  return serializarDecimales(datos, ["monto"]);
+}
+
+export function decimalValido(valor: string, permiteNegativo: boolean): boolean {
+  const patron = permiteNegativo
+    ? /^-?(?:0|[1-9]\d{0,14})(?:\.\d{1,4})?$/
+    : /^(?:0|[1-9]\d{0,14})(?:\.\d{1,4})?$/;
+  return patron.test(valor);
+}
+
+function cuerpoCuenta(datos: DatosCuenta): string {
+  if (!decimalValido(datos.saldoInicial, true)) {
+    throw new Error("El saldo inicial debe tener hasta 15 enteros y 4 decimales.");
+  }
+  if (datos.pagoMinimo !== null && !decimalValido(datos.pagoMinimo, false)) {
+    throw new Error("El pago mínimo debe ser un importe no negativo de hasta 4 decimales.");
+  }
+  if (datos.limiteCredito !== null && !decimalValido(datos.limiteCredito, false)) {
+    throw new Error("El límite de crédito debe ser un importe no negativo de hasta 4 decimales.");
+  }
+  return serializarDecimales(datos, ["saldoInicial", "pagoMinimo", "limiteCredito"]);
 }
 
 export function listarTransacciones(
@@ -161,11 +257,69 @@ export function listarTransacciones(
   return solicitar(`/api/transacciones?${parametros.toString()}`, { signal });
 }
 
+export function listarCuentas(incluirArchivadas = false, signal?: AbortSignal): Promise<Cuenta[]> {
+  return solicitar(`/api/cuentas${incluirArchivadas ? "?incluirArchivadas=true" : ""}`, { signal });
+}
+
+export function crearCuenta(datos: DatosCuenta): Promise<Cuenta> {
+  return solicitar("/api/cuentas", { method: "POST", body: cuerpoCuenta(datos) });
+}
+
+export function editarCuenta(id: string, datos: DatosCuenta): Promise<Cuenta> {
+  return solicitar(`/api/cuentas/${id}`, { method: "PUT", body: cuerpoCuenta(datos) });
+}
+
+export function archivarCuenta(id: string): Promise<void> {
+  return solicitar(`/api/cuentas/${id}/archivar`, { method: "POST", body: "{}" });
+}
+
+export function listarCategorias(incluirInactivas = false, signal?: AbortSignal): Promise<Categoria[]> {
+  return solicitar(`/api/categorias${incluirInactivas ? "?incluirInactivas=true" : ""}`, { signal });
+}
+
+export function crearCategoria(datos: {
+  nombre: string;
+  tipo: TipoMovimiento;
+  categoriaPadreId: string | null;
+}): Promise<Categoria> {
+  return solicitar("/api/categorias", { method: "POST", body: JSON.stringify(datos) });
+}
+
+export function editarCategoria(
+  id: string,
+  datos: { nombre: string; tipo: TipoMovimiento; categoriaPadreId: string | null },
+): Promise<Categoria> {
+  return solicitar(`/api/categorias/${id}`, { method: "PUT", body: JSON.stringify(datos) });
+}
+
+export function desactivarCategoria(id: string, reasignarAId: string | null): Promise<void> {
+  return solicitar(`/api/categorias/${id}/desactivar`, {
+    method: "POST",
+    body: JSON.stringify(reasignarAId ? { reasignarAId } : {}),
+  });
+}
+
+export function listarEtiquetas(incluirArchivadas = false, signal?: AbortSignal): Promise<Etiqueta[]> {
+  return solicitar(`/api/etiquetas${incluirArchivadas ? "?incluirArchivadas=true" : ""}`, { signal });
+}
+
+export function crearEtiqueta(nombre: string): Promise<Etiqueta> {
+  return solicitar("/api/etiquetas", { method: "POST", body: JSON.stringify({ nombre }) });
+}
+
+export function editarEtiqueta(id: string, nombre: string): Promise<Etiqueta> {
+  return solicitar(`/api/etiquetas/${id}`, { method: "PUT", body: JSON.stringify({ nombre }) });
+}
+
+export function archivarEtiqueta(id: string): Promise<void> {
+  return solicitar(`/api/etiquetas/${id}/archivar`, { method: "POST", body: "{}" });
+}
+
 export function cargarCatalogos(signal?: AbortSignal) {
   return Promise.all([
-    solicitar<Cuenta[]>("/api/cuentas", { signal }),
-    solicitar<Categoria[]>("/api/categorias?incluirInactivas=true", { signal }),
-    solicitar<Etiqueta[]>("/api/etiquetas?incluirArchivadas=true", { signal }),
+    listarCuentas(true, signal),
+    listarCategorias(true, signal),
+    listarEtiquetas(true, signal),
   ]);
 }
 
@@ -203,7 +357,7 @@ export type Resumen = {
   totales: Record<Moneda, { ingresos: string; gastos: string }>;
 };
 
-function hoyEnSantoDomingo(): string {
+export function hoyEnSantoDomingo(): string {
   const partes = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Santo_Domingo",
     year: "numeric",
@@ -215,12 +369,18 @@ function hoyEnSantoDomingo(): string {
 }
 
 function aDiezMiles(monto: string): bigint {
-  const coincidencia = /^(-?)(\d+)(?:\.(\d{1,4}))?$/.exec(monto);
-  if (!coincidencia) return 0n;
+  const coincidencia = /^(-?)(\d+)(?:\.(\d{1,4})0*)?$/.exec(monto);
+  if (!coincidencia) {
+    throw new Error(`El importe "${monto}" no es un decimal válido de hasta cuatro decimales.`);
+  }
   const signo = coincidencia[1] === "-" ? -1n : 1n;
   const enteros = BigInt(coincidencia[2]);
   const fraccion = BigInt((coincidencia[3] ?? "").padEnd(4, "0"));
   return signo * (enteros * 10000n + fraccion);
+}
+
+export function negarDinero(monto: string): string {
+  return desdeDiezMiles(-aDiezMiles(monto));
 }
 
 function desdeDiezMiles(monto: bigint): string {
@@ -294,7 +454,7 @@ export function formatearDinero(monto: string, moneda: Moneda): string {
     currency: moneda,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).formatToParts(negativo ? -0.01 : 0.01);
+  }).formatToParts(negativo && centavos > 0n ? -0.01 : 0.01);
   let yaInsertoEntero = false;
   return partes.map((parte) => {
     if (parte.type === "integer") {

@@ -12,6 +12,7 @@ test("HU06 muestra saldos y movimientos por moneda", async ({ page }) => {
   await page.goto("/inicio");
   await expect(page.getByRole("heading", { name: "Un resumen claro." })).toBeVisible();
   await expect(page.getByText("Saldo disponible").first()).toBeVisible();
+  await expect(page.getByText("Deuda", { exact: true })).toBeVisible();
   await expect(page.getByText("DOP", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("USD", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Movimientos recientes" })).toBeVisible();
@@ -44,7 +45,7 @@ test("HU07 filtra movimientos desde el servidor y pagina resultados", async ({ p
   await expect(page.getByText("Página 2 de 2")).toBeVisible();
 });
 
-test("HU07 registra una transacción y conserva el seguimiento de duplicados", async ({ page }) => {
+test("HU07 registra una transacción confirmada y avisa si parece duplicada", async ({ page }) => {
   const api = await prepararApiFinanzas(page);
   await page.goto("/movimientos");
   await page.getByRole("button", { name: "Nuevo movimiento" }).click();
@@ -54,15 +55,33 @@ test("HU07 registra una transacción y conserva el seguimiento de duplicados", a
   await page.getByLabel("Comercio", { exact: true }).fill("Uber");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
 
-  await expect(page.getByRole("status")).toContainText("podría estar duplicado");
-  await expect(page.getByRole("button", { name: "Confirmar Taxi" })).toBeVisible();
-  expect(api.getMovimientos().some((movimiento) => movimiento.estado === "por_revisar")).toBe(true);
+  await expect(page.getByRole("status")).toContainText(
+    "El movimiento se guardó. Se parece a otro del mismo monto; si es un duplicado, anúlalo.",
+  );
+  const creado = api.getMovimientos()[0];
+  expect(creado.estado).toBe("confirmada");
+  expect(creado.duplicadoDeId).toBeTruthy();
 
-  await page.getByRole("button", { name: "Confirmar Taxi" }).click();
-  await expect(page.getByRole("status")).toContainText("quedó confirmado");
   await page.getByRole("button", { name: "Ver historial de Taxi" }).first().click();
   await expect(page.getByRole("heading", { name: "Detalle e historial" })).toBeVisible();
   await expect(page.getByText("Movimiento creado")).toBeVisible();
+});
+
+test("HU07 muestra éxito al guardar y reemplaza datos al cambiar de editar A a B", async ({ page }) => {
+  const api = await prepararApiFinanzas(page);
+  await page.goto("/movimientos");
+
+  await page.getByRole("button", { name: "Editar Taxi" }).click();
+  await expect(page.getByLabel("Descripción", { exact: true })).toHaveValue("Taxi");
+
+  await page.getByRole("button", { name: "Editar Compra semanal" }).click();
+  await expect(page.getByLabel("Descripción", { exact: true })).toHaveValue("Compra semanal");
+  await page.getByLabel("Descripción", { exact: true }).fill("Compra semanal ajustada");
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+
+  await expect(page.getByRole("status")).toContainText("El movimiento se guardó");
+  expect(api.getMovimientos().find((movimiento) => movimiento.id === "40000000-0000-4000-8000-000000000001")?.descripcion).toBe("Taxi");
+  expect(api.getMovimientos().find((movimiento) => movimiento.id === "40000000-0000-4000-8000-000000000005")?.descripcion).toBe("Compra semanal ajustada");
 });
 
 test("HU07 anula con motivo y deja el registro fuera del listado activo", async ({ page }) => {
@@ -86,8 +105,46 @@ test("HU07 conserva los decimales exactos al enviar y mostrar montos grandes", a
   await page.getByLabel("Descripción", { exact: true }).fill("Importe de precisión");
   await page.getByRole("button", { name: "Registrar movimiento" }).click();
 
-  expect(api.getUltimoCuerpo()).toMatch(/"monto":999999999999999\.1234/);
+  await expect.poll(() => api.getUltimoCuerpo()).toMatch(/"monto":999999999999999\.1234/);
   expect(formatearDinero("999999999999999.1234", "DOP")).toMatch(/[.,]12$/);
+  expect(formatearDinero("-0.0049", "DOP")).not.toContain("-");
+});
+
+test("HU16 crea una cuenta en /cuentas y pasa accesibilidad", async ({ page }) => {
+  await page.goto("/cuentas");
+  await expect(page.getByRole("link", { name: "Cuentas", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Tus cuentas." })).toBeVisible();
+  const auditoria = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(auditoria.violations).toEqual([]);
+
+  await page.getByRole("button", { name: "Nueva cuenta" }).click();
+  await page.getByLabel("Nombre").fill("Fondo de emergencia");
+  await page.getByLabel("Tipo").selectOption("ahorro");
+  await page.getByLabel("Saldo inicial").fill("3000");
+  await page.getByLabel("Fecha de apertura").fill(fechaDePrueba);
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+
+  await expect(page.getByRole("status")).toContainText("La cuenta se creó correctamente.");
+  await expect(page.getByRole("row", { name: /Fondo de emergencia/ })).toBeVisible();
+});
+
+test("HU17 crea una etiqueta en /categorias y pasa accesibilidad", async ({ page }) => {
+  await page.goto("/categorias");
+  await expect(page.getByRole("link", { name: "Categorías", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Categorías y etiquetas." })).toBeVisible();
+  const auditoria = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(auditoria.violations).toEqual([]);
+
+  await page.getByRole("button", { name: "Nueva etiqueta" }).click();
+  await page.locator("#etiqueta-nombre").fill("Vacaciones");
+  await page.getByRole("button", { name: "Crear etiqueta" }).click();
+
+  await expect(page.getByRole("status")).toContainText("La etiqueta se creó correctamente.");
+  await expect(page.getByRole("row", { name: /Vacaciones/ })).toBeVisible();
 });
 
 test("Inicio y Movimientos caben a 1280 px y la lista conserva teclado y etiquetas", async ({ page }) => {

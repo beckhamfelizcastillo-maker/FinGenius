@@ -77,11 +77,9 @@ public sealed class Transaccion
         CategoriaId = datos.CategoriaId;
 
         if (revisar)
-        {
             DuplicadoDeId = duplicadoDeId;
-            Estado = duplicadoDeId.HasValue ? "por_revisar" : "confirmada";
-            ConfirmadaEn = duplicadoDeId.HasValue ? null : reloj.GetUtcNow();
-        }
+        if (Origen == "manual")
+            Confirmar(reloj);
 
         var ids = (datos.EtiquetaIds ?? []).ToHashSet();
         foreach (var enlace in _etiquetas)

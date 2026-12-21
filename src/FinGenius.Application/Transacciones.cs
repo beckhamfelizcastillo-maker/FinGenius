@@ -55,6 +55,7 @@ public sealed record Movimiento(Transaccion Transaccion, CuentaFinanciera Cuenta
 }
 
 public sealed class ConflictoTransaccionException(string mensaje) : Exception(mensaje);
+public sealed class FechaAnteriorAperturaException() : Exception("La fecha no puede ser anterior a la apertura de la cuenta.");
 
 public interface IRepositorioTransacciones
 {
@@ -88,6 +89,8 @@ public sealed class RegistrarTransaccion(IRepositorioTransacciones repo, TimePro
             var cuenta = await repo.CuentaActiva(titular, datos.CuentaId, ct);
             if (cuenta is null)
                 return null;
+            if (datos.Fecha < cuenta.Datos.FechaApertura)
+                throw new FechaAnteriorAperturaException();
             await repo.ValidarCatalogo(titular, datos, null, ct);
             var duplicado = await repo.PosibleDuplicado(datos, null, ct);
             var movimiento = new Movimiento(new Transaccion(datos, duplicado, reloj), cuenta);
@@ -110,10 +113,13 @@ public sealed class EditarTransaccion(IRepositorioTransacciones repo, TimeProvid
             var cuenta = await repo.CuentaActiva(titular, datos.CuentaId, ct);
             if (cuenta is null)
                 return null;
+            var cambiaFechaOCuenta = t.Fecha != datos.Fecha || t.CuentaId != datos.CuentaId;
+            if (cambiaFechaOCuenta && datos.Fecha < cuenta.Datos.FechaApertura)
+                throw new FechaAnteriorAperturaException();
             var anterior = original.Vista();
             await repo.ValidarCatalogo(titular, datos, anterior, ct);
-            var duplicado = t.CuentaId == datos.CuentaId && t.Fecha == datos.Fecha && t.Monto == datos.Monto
-                ? t.DuplicadoDeId : await repo.PosibleDuplicado(datos, id, ct);
+            var duplicado = cambiaFechaOCuenta || t.Monto != datos.Monto
+                ? await repo.PosibleDuplicado(datos, id, ct) : t.DuplicadoDeId;
             t.Editar(datos, duplicado, reloj);
             var movimiento = new Movimiento(t, cuenta);
             var actual = movimiento.Vista();
@@ -152,6 +158,8 @@ public sealed class AnularTransaccion(IRepositorioTransacciones repo)
             var movimiento = await repo.Obtener(titular, id, ct);
             if (movimiento is null)
                 return false;
+            if (movimiento.Cuenta.Estado != "activa")
+                throw new ConflictoTransaccionException("No puedes anular una transacción de una cuenta archivada.");
             var anterior = movimiento.Vista();
             if (anterior.Estado != "anulada")
             {

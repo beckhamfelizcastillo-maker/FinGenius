@@ -26,7 +26,9 @@ import {
   ErrorApi,
   formatearDinero,
   formatearFecha,
+  hoyEnSantoDomingo,
   listarTransacciones,
+  mensajeErrorApi,
   nombreMovimiento,
 } from "@/app/lib/finanzas-api";
 import type {
@@ -43,16 +45,13 @@ import type {
 
 const tamanoPagina = 25;
 
-function hoyEnSantoDomingo() {
-  const partes = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Santo_Domingo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value ?? "";
-  return `${parte("year")}-${parte("month")}-${parte("day")}`;
-}
+const nombresAccionHistorial: Record<string, string> = {
+  crear: "Movimiento creado",
+  editar: "Movimiento editado",
+  confirmar: "Movimiento confirmado",
+  anular: "Movimiento anulado",
+  reasignar: "Categoría reasignada",
+};
 
 function nombreEstado(estado: EstadoMovimiento) {
   if (estado === "por_revisar") return "Por revisar";
@@ -115,7 +114,7 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
           router.replace("/iniciar-sesion?retorno=/movimientos");
           return;
         }
-        setCatalogoError(fallo instanceof Error ? fallo.message : "No se pudieron cargar las cuentas.");
+        setCatalogoError(mensajeErrorApi(fallo, "No se pudieron cargar las cuentas y categorías."));
       })
       .finally(() => {
         if (!control.signal.aborted) setCatalogosCargados(true);
@@ -133,7 +132,7 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
           router.replace("/iniciar-sesion?retorno=/movimientos");
           return;
         }
-        setError(fallo instanceof Error ? fallo.message : "No se pudo cargar la lista de movimientos.");
+        setError(mensajeErrorApi(fallo, "No se pudo cargar la lista de movimientos."));
       })
       .finally(() => {
         if (!control.signal.aborted) setCargando(false);
@@ -141,18 +140,25 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
     return () => control.abort();
   }, [filtros, paginaActual, router]);
 
-  const recargar = useCallback(async () => {
+  const recargar = useCallback(async (incluirCatalogos = false) => {
     setCargando(true);
     try {
       const nuevaPagina = await listarTransacciones({ ...filtros, pagina: paginaActual, tamano: tamanoPagina });
       setPagina(nuevaPagina);
       setError("");
+      if (incluirCatalogos) {
+        const [cuentasApi, categoriasApi, etiquetasApi] = await cargarCatalogos();
+        setCuentas(cuentasApi);
+        setCategorias(categoriasApi);
+        setEtiquetas(etiquetasApi);
+        setCatalogoError("");
+      }
     } catch (fallo) {
       if (fallo instanceof ErrorApi && fallo.status === 401) {
         router.replace("/iniciar-sesion?retorno=/movimientos");
         return;
       }
-      setError(fallo instanceof Error ? fallo.message : "No se pudo actualizar la lista.");
+      setError(mensajeErrorApi(fallo, "No se pudo actualizar la lista."));
     } finally {
       setCargando(false);
     }
@@ -160,6 +166,10 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
 
   const cuentasActivas = useMemo(() => cuentas.filter((cuenta) => cuenta.estado === "activa"), [cuentas]);
   const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamano)) : 1;
+  const hayFiltrosActivos = Boolean(
+    filtros.buscar || filtros.desde || filtros.hasta || filtros.tipo
+    || filtros.estado || filtros.cuentaId || filtros.categoriaId || filtros.etiquetaId,
+  );
 
   function aplicarFiltros(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -181,9 +191,9 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
 
   function movimientoGuardado(transaccion: Transaccion) {
     setModoFormulario(null);
-    setAvisoExito(transaccion.estado === "por_revisar");
-    setAviso(transaccion.estado === "por_revisar"
-      ? "Guardamos el movimiento para revisión porque podría estar duplicado. Confírmalo o anúlalo desde la lista."
+    setAvisoExito(true);
+    setAviso(transaccion.duplicadoDeId
+      ? "El movimiento se guardó. Se parece a otro del mismo monto; si es un duplicado, anúlalo."
       : "El movimiento se guardó y el saldo de la cuenta fue actualizado.");
     setCargando(true);
     setPaginaActual(1);
@@ -204,8 +214,12 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
         router.replace("/iniciar-sesion?retorno=/movimientos");
         return;
       }
-      setAviso(fallo instanceof Error ? fallo.message : "No se pudo cargar el historial.");
+      setAviso(mensajeErrorApi(fallo, "No se pudo cargar el historial."));
       setAvisoExito(false);
+      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
+        setDetalleId("");
+        await recargar(true);
+      }
     } finally {
       setDetalleCargando(false);
     }
@@ -223,8 +237,11 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
         router.replace("/iniciar-sesion?retorno=/movimientos");
         return;
       }
-      setAviso(fallo instanceof Error ? fallo.message : "No se pudo confirmar el movimiento.");
+      setAviso(mensajeErrorApi(fallo, "No se pudo confirmar el movimiento."));
       setAvisoExito(false);
+      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
+        await recargar(true);
+      }
     }
   }
 
@@ -244,8 +261,13 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
         router.replace("/iniciar-sesion?retorno=/movimientos");
         return;
       }
-      setAviso(fallo instanceof Error ? fallo.message : "No se pudo anular el movimiento.");
+      setAviso(mensajeErrorApi(fallo, "No se pudo anular el movimiento."));
       setAvisoExito(false);
+      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
+        setAnularId("");
+        setMotivo("");
+        await recargar(true);
+      }
     } finally {
       setGuardandoAnulacion(false);
     }
@@ -267,11 +289,14 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
 
       {modoFormulario ? (
         <MovementForm
+          catalogoError={catalogoError}
           categorias={categorias}
           cuentas={cuentasActivas}
           etiquetas={etiquetas}
+          key={modoFormulario === "nuevo" ? "nuevo" : modoFormulario.id}
           movimiento={modoFormulario === "nuevo" ? undefined : modoFormulario}
           onClose={() => setModoFormulario(null)}
+          onRefresh={() => recargar(true)}
           onSaved={movimientoGuardado}
         />
       ) : null}
@@ -282,7 +307,7 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
           {detalleCargando ? <p aria-live="polite">Cargando historial…</p> : detalle ? (
             <>
               <div className="history-summary"><strong>{nombreMovimiento(detalle)}</strong><span>{formatearFecha(detalle.fecha)} · {formatearDinero(detalle.monto, detalle.moneda)}</span><EtiquetaEstado estado={detalle.estado} /></div>
-              {historial.length ? <ol className="history-list">{historial.map((cambio, indice) => <li key={`${cambio.fecha}-${cambio.accion}-${indice}`}><span aria-hidden="true" className="history-timeline-dot" /><div><strong>{cambio.accion === "crear" ? "Movimiento creado" : cambio.accion === "editar" ? "Movimiento editado" : cambio.accion === "confirmar" ? "Movimiento confirmado" : cambio.accion === "anular" ? "Movimiento anulado" : cambio.accion}</strong><time dateTime={cambio.fecha}>{new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santo_Domingo" }).format(new Date(cambio.fecha))}</time></div></li>)}</ol> : <p className="field-hint">No hay cambios registrados.</p>}
+              {historial.length ? <ol className="history-list">{historial.map((cambio, indice) => <li key={`${cambio.fecha}-${cambio.accion}-${indice}`}><span aria-hidden="true" className="history-timeline-dot" /><div><strong>{nombresAccionHistorial[cambio.accion] ?? cambio.accion}</strong><time dateTime={cambio.fecha}>{new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santo_Domingo" }).format(new Date(cambio.fecha))}</time></div></li>)}</ol> : <p className="field-hint">No hay cambios registrados.</p>}
             </>
           ) : <p className="field-hint">El registro ya no está disponible.</p>}
         </section>
@@ -308,7 +333,7 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
         {error ? <div className="page-error" role="alert"><CircleAlert aria-hidden="true" size={20} /><div><strong>No pudimos cargar los movimientos.</strong><p>{error}</p></div><button className="button button-secondary" onClick={() => void recargar()} type="button">Volver a intentar</button></div> : null}
         {cargando ? <div aria-busy="true" className="table-loading"><span className="loading-mark" aria-hidden="true" /><span>Actualizando la lista…</span></div> : null}
         {!cargando && !error && pagina?.elementos.length === 0 ? (
-          <div className="empty-state list-empty"><span aria-hidden="true" className="empty-icon"><FileClock size={23} /></span><h3>{pagina.total === 0 ? "Aún no hay movimientos" : "No hay resultados para estos filtros"}</h3><p>{pagina.total === 0 ? "Registra un ingreso o un gasto para empezar a ver tu actividad." : "Prueba con otro período, cuenta o término de búsqueda."}</p><button className="button button-secondary" onClick={() => { if (pagina.total === 0) { setModoFormulario("nuevo"); return; } setBusqueda(""); setDesde(""); setHasta(""); setTipo(""); setEstado(""); setCuentaId(""); setCategoriaFiltro(""); setEtiquetaFiltro(""); setCargando(true); setFiltros({ pagina: 1, tamano: tamanoPagina }); setPaginaActual(1); }} type="button">{pagina.total === 0 ? "Registrar movimiento" : "Limpiar filtros"}</button></div>
+          <div className="empty-state list-empty"><span aria-hidden="true" className="empty-icon"><FileClock size={23} /></span><h3>{hayFiltrosActivos ? "No hay resultados para estos filtros" : "Aún no hay movimientos"}</h3><p>{hayFiltrosActivos ? "Prueba con otro período, cuenta o término de búsqueda." : "Registra un ingreso o un gasto para empezar a ver tu actividad."}</p><button className="button button-secondary" onClick={() => { if (!hayFiltrosActivos) { setModoFormulario("nuevo"); return; } setBusqueda(""); setDesde(""); setHasta(""); setTipo(""); setEstado(""); setCuentaId(""); setCategoriaFiltro(""); setEtiquetaFiltro(""); setCargando(true); setFiltros({ pagina: 1, tamano: tamanoPagina }); setPaginaActual(1); }} type="button">{hayFiltrosActivos ? "Limpiar filtros" : "Registrar movimiento"}</button></div>
         ) : null}
 
         {!cargando && !error && pagina?.elementos.length ? (
@@ -322,9 +347,14 @@ export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormula
                 const duplicado = movimiento.duplicadoDeId
                   ? pagina.elementos.find((elemento) => elemento.id === movimiento.duplicadoDeId)
                   : undefined;
+                const subtitulo = movimiento.duplicadoDeId
+                  ? `Posible duplicado${duplicado ? ` de ${nombreMovimiento(duplicado)}` : ""}`
+                  : movimiento.categoriaId
+                    ? categorias.find((categoria) => categoria.id === movimiento.categoriaId)?.nombre ?? "Categoría guardada"
+                    : "Sin categoría";
                 return (
                   <tr key={movimiento.id}>
-                    <td><span aria-hidden="true" className={`movement-mark ${movimiento.tipo}`}>{movimiento.tipo === "ingreso" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span><span><strong>{nombreMovimiento(movimiento)}</strong><small>{movimiento.estado === "por_revisar" ? `Posible duplicado${duplicado ? ` de ${nombreMovimiento(duplicado)}` : ""}` : movimiento.categoriaId ? categorias.find((categoria) => categoria.id === movimiento.categoriaId)?.nombre ?? "Categoría guardada" : "Sin categoría"}</small></span></td>
+                    <td><span aria-hidden="true" className={`movement-mark ${movimiento.tipo}`}>{movimiento.tipo === "ingreso" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span><span><strong>{nombreMovimiento(movimiento)}</strong><small>{subtitulo}</small></span></td>
                     <td>{movimiento.cuenta}<small>{movimiento.moneda}</small></td>
                     <td>{formatearFecha(movimiento.fecha)}</td>
                     <td><EtiquetaEstado estado={movimiento.estado} /></td>

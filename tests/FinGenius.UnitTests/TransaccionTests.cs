@@ -38,15 +38,18 @@ public sealed class TransaccionTests
     }
 
     [Fact]
-    public void Editar_la_descripcion_no_confirma_un_posible_duplicado()
+    public void Un_duplicado_manual_se_confirma_y_conserva_la_confirmacion_al_editar()
     {
         var duplicado = Guid.NewGuid();
         var movimiento = new Transaccion(_datos, duplicado, _reloj);
-        movimiento.Editar(_datos with { Descripcion = "Taxi" }, null, _reloj);
-        Assert.Equal("por_revisar", movimiento.Estado);
-        Assert.Null(movimiento.ConfirmadaEn);
+        Assert.Equal("confirmada", movimiento.Estado);
+        Assert.Equal(_reloj.GetUtcNow(), movimiento.ConfirmadaEn);
+        var posterior = new RelojFijo(_reloj.GetUtcNow().AddMinutes(1));
+        movimiento.Editar(_datos with { Descripcion = "Taxi" }, null, posterior);
         Assert.Equal(duplicado, movimiento.DuplicadoDeId);
-        movimiento.Confirmar(_reloj);
+        movimiento.Editar(_datos with { Monto = 50 }, null, posterior);
+        Assert.Null(movimiento.DuplicadoDeId);
+        Assert.Equal("confirmada", movimiento.Estado);
         Assert.Equal(_reloj.GetUtcNow(), movimiento.ConfirmadaEn);
     }
 

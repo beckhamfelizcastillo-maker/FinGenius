@@ -25,7 +25,7 @@ export function AccessShell({
   title: string;
   description: string;
   children: ReactNode;
-  aside: ReactNode;
+  aside?: ReactNode;
 }) {
   const today = new Intl.DateTimeFormat("es-DO", {
     weekday: "long",
@@ -82,7 +82,7 @@ export function AccessShell({
 
         <div className="access-columns">
           <div className="access-primary">{children}</div>
-          <aside aria-label="Información de seguridad" className="access-aside">{aside}</aside>
+          {aside && <aside aria-label="Información de seguridad" className="access-aside">{aside}</aside>}
         </div>
 
         <footer className="access-footer">

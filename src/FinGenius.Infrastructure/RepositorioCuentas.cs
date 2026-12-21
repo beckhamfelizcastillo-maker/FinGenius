@@ -32,17 +32,16 @@ internal sealed class RepositorioCuentas(FinGeniusDbContext db, TimeProvider rel
     public Task<CuentaFinanciera?> Obtener(Guid titular, Guid id, bool incluirArchivadas, CancellationToken ct) =>
         Propias(titular, incluirArchivadas).SingleOrDefaultAsync(c => c.Id == id, ct);
 
-    public async Task<VistaCuenta[]> Consultar(Guid titular, Guid? id, bool incluirArchivadas, CancellationToken ct)
+    public Task<VistaCuenta[]> Consultar(Guid titular, Guid? id, bool incluirArchivadas, CancellationToken ct)
     {
-        var filas = await Propias(titular, incluirArchivadas).AsNoTracking()
+        var tiposDeuda = CuentaFinanciera.TiposDeuda.ToArray();
+        return Propias(titular, incluirArchivadas).AsNoTracking()
             .Where(c => id == null || c.Id == id).OrderBy(c => c.Datos.Nombre).ThenBy(c => c.Id)
-            .Select(c => new
-            {
-                Cuenta = c,
-                Neto = db.Set<Transaccion>().Where(t => t.CuentaId == c.Id && t.Estado == "confirmada")
-                    .Sum(t => t.Tipo == "ingreso" ? t.Monto : -t.Monto)
-            }).ToArrayAsync(ct);
-        return [.. filas.Select(f => VistaCuenta.De(f.Cuenta, f.Neto))];
+            .Select(c => new VistaCuenta(c.Id, c.Estado, c.Datos,
+                c.Datos.SaldoInicial +
+                db.Set<Transaccion>().Where(t => t.CuentaId == c.Id && t.Estado == "confirmada")
+                    .Sum(t => (t.Tipo == "ingreso") != tiposDeuda.Contains(c.Datos.Tipo) ? t.Monto : -t.Monto)))
+            .ToArrayAsync(ct);
     }
 
     public async Task<bool> Crear(CuentaFinanciera cuenta, CancellationToken ct)
@@ -69,6 +68,9 @@ internal sealed class RepositorioCuentas(FinGeniusDbContext db, TimeProvider rel
         if (anteriores.Moneda != cuenta.Datos.Moneda &&
             await db.Set<Transaccion>().IgnoreQueryFilters().AnyAsync(t => t.CuentaId == cuenta.Id, ct))
             throw new ConflictoCuentaException("No puedes cambiar la moneda de una cuenta con movimientos.");
+        if (anteriores.FechaApertura != cuenta.Datos.FechaApertura &&
+            await db.Set<Transaccion>().AnyAsync(t => t.CuentaId == cuenta.Id && t.Fecha < cuenta.Datos.FechaApertura, ct))
+            throw new ConflictoCuentaException("La fecha de apertura no puede ser posterior al primer movimiento no anulado.");
         var accion = cuenta.Estado == "archivada" ? "archivar" : "editar";
         var cambio = JsonSerializer.Serialize(new { anteriores, actuales = cuenta.Datos, cuenta.Estado });
         db.Add(new RegistroHistorial(cuenta, accion, cambio, reloj));

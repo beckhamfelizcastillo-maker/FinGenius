@@ -17,6 +17,11 @@ internal static class ModuloTransacciones
             {
                 return Results.Problem(statusCode: 409, title: error.Message);
             }
+            catch (FechaAnteriorAperturaException error)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["fecha"] = [error.Message] },
+                    title: "Revisa los campos indicados.");
+            }
         });
 
         grupo.MapGet("/", async ([AsParameters] FiltrosTransaccion filtros, ClaimsPrincipal usuario,
@@ -53,7 +58,7 @@ internal static class ModuloTransacciones
             await ModuloIdentidad.Validar(entrada, contexto, async () =>
                 await caso.Ejecutar(Titular(contexto.User), id, entrada.Motivo, ct)
                     ? Results.NoContent() : Results.NotFound(), ct))
-            .Produces(204).ProducesValidationProblem().ProducesProblem(404);
+            .Produces(204).ProducesValidationProblem().ProducesProblem(404).ProducesProblem(409);
     }
 
     private static Guid Titular(ClaimsPrincipal usuario) => Guid.Parse(usuario.FindFirstValue(ClaimTypes.NameIdentifier)!);

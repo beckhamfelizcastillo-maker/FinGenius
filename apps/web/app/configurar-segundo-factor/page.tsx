@@ -1,22 +1,17 @@
 import type { Metadata } from "next";
-import { AccessShell, DarkInfoCard, InfoList } from "@/app/components/access-shell";
+import { AccessShell, DarkInfoCard } from "@/app/components/access-shell";
 import { SetupFactorForm } from "@/app/components/access-forms";
+import { retornoInterno } from "@/app/lib/identidad-api";
 
 export const metadata: Metadata = { title: "Activa el segundo factor" };
 
-export default function SetupFactorPage() {
+export default async function SetupFactorPage({ searchParams }: { searchParams: Promise<{ retorno?: string | string[] }> }) {
+  const { retorno } = await searchParams;
   return (
-    <AccessShell active="seguridad" breadcrumb="Seguridad" title="Tu cuenta, blindada desde el día uno" description="Activa la verificación en dos pasos y guarda tus códigos de respaldo." aside={
-      <>
-        <DarkInfoCard eyebrow="Seguridad" title="Elige tu método" description="Una capa extra ayuda a cuidar tu espacio financiero." />
-        <InfoList title="Tu acceso" items={[
-          { title: "App autenticadora", description: "Recomendada para proteger la cuenta." },
-          { title: "Código por correo", description: "Recibe un código de verificación en tu correo." },
-          { title: "Códigos de respaldo", description: "Guárdalos en un lugar seguro." },
-        ]} />
-      </>
-    }>
-      <SetupFactorForm />
+    <AccessShell active="seguridad" breadcrumb="Seguridad" title="Configura tu segundo factor"
+      description="Vincula tu cuenta con una app autenticadora."
+      aside={<DarkInfoCard eyebrow="Seguridad" title="Códigos de respaldo" description="Al terminar, guarda los códigos para recuperar el acceso si pierdes tu app autenticadora." />}>
+      <SetupFactorForm retorno={retornoInterno(retorno)} />
     </AccessShell>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CircleAlert, X } from "lucide-react";
@@ -7,6 +8,8 @@ import {
   crearTransaccion,
   editarTransaccion,
   ErrorApi,
+  hoyEnSantoDomingo,
+  mensajeErrorApi,
 } from "@/app/lib/finanzas-api";
 import type {
   Categoria,
@@ -27,17 +30,6 @@ type EstadoFormulario = {
   categoriaId: string;
   etiquetaIds: string[];
 };
-
-function hoyEnSantoDomingo() {
-  const partes = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Santo_Domingo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value ?? "";
-  return `${parte("year")}-${parte("month")}-${parte("day")}`;
-}
 
 function estadoInicial(cuentas: Cuenta[], categorias: Categoria[], movimiento?: Transaccion): EstadoFormulario {
   return {
@@ -64,19 +56,24 @@ export function MovementForm({
   categorias,
   etiquetas,
   movimiento,
+  catalogoError,
   onClose,
   onSaved,
+  onRefresh,
 }: {
   cuentas: Cuenta[];
   categorias: Categoria[];
   etiquetas: Etiqueta[];
   movimiento?: Transaccion;
+  catalogoError?: string;
   onClose: () => void;
   onSaved: (transaccion: Transaccion) => void;
+  onRefresh?: () => Promise<void>;
 }) {
   const router = useRouter();
   const [valores, setValores] = useState(() => estadoInicial(cuentas, categorias, movimiento));
   const [error, setError] = useState("");
+  const [erroresCampo, setErroresCampo] = useState<Record<string, string[]>>({});
   const [enviando, setEnviando] = useState(false);
   const [intentos, setIntentos] = useState(false);
   const categoriasDisponibles = useMemo(
@@ -112,6 +109,7 @@ export function MovementForm({
     evento.preventDefault();
     setIntentos(true);
     setError("");
+    setErroresCampo({});
 
     if (!valores.cuentaId) return setError("Selecciona una cuenta para este movimiento.");
     if (!montoValido(valores.monto)) return setError("Escribe un monto mayor que cero, con hasta cuatro decimales.");
@@ -141,7 +139,13 @@ export function MovementForm({
         router.replace("/iniciar-sesion?retorno=/movimientos");
         return;
       }
-      setError(fallo instanceof Error ? fallo.message : "No se pudo guardar el movimiento.");
+      if (fallo instanceof ErrorApi && fallo.errors) {
+        setErroresCampo(fallo.errors);
+      }
+      setError(mensajeErrorApi(fallo, "No se pudo guardar el movimiento."));
+      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
+        await onRefresh?.();
+      }
     } finally {
       setEnviando(false);
     }
@@ -149,6 +153,7 @@ export function MovementForm({
 
   const cuentasActivas = cuentas.filter((cuenta) => cuenta.estado === "activa");
   const puedeGuardar = cuentasActivas.length > 0;
+  const errorFecha = erroresCampo.fecha?.join(" ");
 
   return (
     <section aria-labelledby="movement-form-title" className="movement-form-panel" id="movement-form">
@@ -156,30 +161,53 @@ export function MovementForm({
         <div>
           <p className="eyebrow">{movimiento ? "ACTUALIZAR REGISTRO" : "REGISTRO MANUAL"}</p>
           <h2 id="movement-form-title">{movimiento ? "Editar movimiento" : "Nuevo movimiento"}</h2>
-          <p>Registra el importe en la moneda de la cuenta. La API confirma el movimiento y actualiza el saldo.</p>
+          <p>Registra el importe en la moneda de la cuenta. El movimiento se guarda confirmado y actualiza el saldo.</p>
         </div>
         <button aria-label="Cerrar formulario" className="icon-button" onClick={onClose} type="button"><X aria-hidden="true" size={19} /></button>
       </div>
 
-      {!puedeGuardar ? (
+      {catalogoError ? (
+        <div className="form-message error" role="alert">
+          <CircleAlert aria-hidden="true" size={18} />
+          <div>No pudimos cargar tus cuentas y categorías: {catalogoError}</div>
+        </div>
+      ) : !puedeGuardar ? (
         <div className="empty-state inline-empty">
           <span aria-hidden="true" className="empty-icon">1</span>
           <h3>Necesitas una cuenta activa</h3>
           <p>Crea una cuenta desde la sección de cuentas antes de registrar un movimiento.</p>
+          <Link className="button button-secondary" href="/cuentas">Ir a cuentas</Link>
         </div>
       ) : (
         <form className="movement-form" noValidate onSubmit={guardar}>
           {error ? <div className="form-message error" role="alert"><CircleAlert aria-hidden="true" size={18} />{error}</div> : null}
-          <fieldset className="form-fieldset">
+          <fieldset aria-describedby={totalDividido ? "tipo-hint" : undefined} className="form-fieldset">
             <legend>Tipo de movimiento</legend>
             <div className="type-choice-row">
-              {(["gasto", "ingreso"] as const).map((tipo) => (
-                <label className={`type-choice${valores.tipo === tipo ? " selected" : ""}`} key={tipo}>
-                  <input checked={valores.tipo === tipo} name="tipo" onChange={() => { cambiar("tipo", tipo); if (categorias.find((categoria) => categoria.id === valores.categoriaId)?.tipo !== tipo) cambiar("categoriaId", ""); }} type="radio" value={tipo} />
-                  <span>{tipo === "gasto" ? "Gasto" : "Ingreso"}</span>
-                </label>
-              ))}
+              {(["gasto", "ingreso"] as const).map((tipo) => {
+                const bloqueado = totalDividido > 0 && valores.tipo !== tipo;
+                return (
+                  <label className={`type-choice${valores.tipo === tipo ? " selected" : ""}${bloqueado ? " disabled" : ""}`} key={tipo}>
+                    <input
+                      checked={valores.tipo === tipo}
+                      disabled={bloqueado}
+                      name="tipo"
+                      onChange={() => {
+                        if (bloqueado) return;
+                        cambiar("tipo", tipo);
+                        if (categorias.find((categoria) => categoria.id === valores.categoriaId)?.tipo !== tipo) {
+                          cambiar("categoriaId", "");
+                        }
+                      }}
+                      type="radio"
+                      value={tipo}
+                    />
+                    <span>{tipo === "gasto" ? "Gasto" : "Ingreso"}</span>
+                  </label>
+                );
+              })}
             </div>
+            {totalDividido ? <span className="field-hint" id="tipo-hint">No puedes cambiar el tipo de un movimiento con {totalDividido} {totalDividido === 1 ? "parte" : "partes"}.</span> : null}
           </fieldset>
 
           <div className="movement-form-grid">
@@ -212,7 +240,18 @@ export function MovementForm({
             </div>
             <div className="form-field">
               <label htmlFor="fecha">Fecha <span aria-hidden="true">*</span></label>
-              <input aria-invalid={intentos && valores.fecha > hoy} className="text-input" id="fecha" max={hoy} onChange={(event) => cambiar("fecha", event.target.value)} required type="date" value={valores.fecha} />
+              <input
+                aria-describedby={errorFecha ? "fecha-error" : undefined}
+                aria-invalid={(intentos && valores.fecha > hoy) || Boolean(errorFecha)}
+                className="text-input"
+                id="fecha"
+                max={hoy}
+                onChange={(event) => cambiar("fecha", event.target.value)}
+                required
+                type="date"
+                value={valores.fecha}
+              />
+              {errorFecha ? <span className="field-error" id="fecha-error" role="alert">{errorFecha}</span> : null}
             </div>
             <div className="form-field">
               <label htmlFor="categoriaId">Categoría</label>
@@ -231,7 +270,7 @@ export function MovementForm({
             </div>
             <div className="form-field">
               <label htmlFor="comercio">Comercio</label>
-              <input autoComplete="off" className="text-input" id="comercio" maxLength={120} onChange={(event) => cambiar("comercio", event.target.value)} placeholder="Opcional" value={valores.comercio} />
+              <input autoComplete="off" className="text-input" id="comercio" maxLength={150} onChange={(event) => cambiar("comercio", event.target.value)} placeholder="Opcional" value={valores.comercio} />
             </div>
           </div>
 

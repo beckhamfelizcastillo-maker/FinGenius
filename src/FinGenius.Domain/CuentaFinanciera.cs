@@ -36,6 +36,8 @@ public sealed class CuentaFinanciera
 {
     private CuentaFinanciera() { }
 
+    public static IReadOnlyList<string> TiposDeuda { get; } = ["tarjeta_credito", "prestamo"];
+
     public CuentaFinanciera(Guid usuarioId, DatosCuenta datos)
     {
         UsuarioId = Validacion.Identificador(usuarioId);

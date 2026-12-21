@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { AccessShell, DarkInfoCard, InfoList } from "@/app/components/access-shell";
 import { LoginForm } from "@/app/components/access-forms";
+import { retornoInterno } from "@/app/lib/identidad-api";
 
 export const metadata: Metadata = { title: "Iniciar sesión" };
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ retorno?: string | string[] }> }) {
+  const { retorno } = await searchParams;
   return (
     <AccessShell active="login" breadcrumb="Iniciar sesión" title="Qué bueno verte" description="Inicia sesión para volver a tu espacio financiero." aside={
       <>
@@ -16,7 +18,7 @@ export default function LoginPage() {
         ]} />
       </>
     }>
-      <LoginForm />
+      <LoginForm retorno={retornoInterno(retorno)} />
     </AccessShell>
   );
 }

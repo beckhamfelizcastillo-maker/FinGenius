@@ -1,252 +1,483 @@
 "use client";
 
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import type { UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 import { GoogleMark } from "@/app/components/brand";
-import { Field, FormMessage, PasswordChecklist, TextInput } from "@/app/components/form-controls";
+import { Field, FormMessage, PasswordChecklist, TextInput, requisitosContrasena } from "@/app/components/form-controls";
+import { ErrorApi } from "@/app/lib/finanzas-api";
+import {
+  CLAVE_DESAFIO_CORREO, CLAVE_RESPALDOS, CLAVE_RETORNO_GOOGLE, VERSION_TERMINOS,
+  conRetorno, enviarIdentidad, iniciarGoogle, mensajeIdentidad, retornoInterno, rutaDelAcceso,
+} from "@/app/lib/identidad-api";
+import type { ConfiguracionMfa, DesafioCorreo, RespaldosMfa, RespuestaLogin } from "@/app/lib/identidad-api";
 
-const passwordSchema = z.string()
-  .min(12, "Usa 12 o más caracteres.")
-  .regex(/\d/, "Incluye al menos un número.")
-  .regex(/[^A-Za-z0-9]/, "Incluye al menos un símbolo.");
-
-const registerSchema = z.object({
-  name: z.string().trim().min(2, "Escribe tu nombre completo."),
-  email: z.string().trim().email("Escribe un correo válido."),
-  password: passwordSchema,
-  confirmPassword: z.string(),
-  terms: z.boolean().refine(Boolean, "Debes aceptar los términos para continuar."),
-}).superRefine((value, context) => {
-  if (value.password !== value.confirmPassword) {
-    context.addIssue({ code: "custom", message: "Las contraseñas no coinciden.", path: ["confirmPassword"] });
+const correoValido = z.string().trim().email("Escribe un correo válido.");
+const contrasenaValida = z.string().superRefine((valor, contexto) => {
+  for (const requisito of requisitosContrasena) {
+    if (!requisito.cumple(valor)) contexto.addIssue({ code: "custom", message: requisito.mensaje });
   }
 });
-
-const loginSchema = z.object({
-  email: z.string().trim().email("Escribe un correo válido."),
-  password: z.string().min(1, "Escribe tu contraseña."),
-  remember: z.boolean(),
+const nuevaContrasena = z.object({ contrasena: contrasenaValida, confirmacion: z.string() })
+  .refine(({ contrasena, confirmacion }) => contrasena === confirmacion, {
+    message: "Las contraseñas deben coincidir.", path: ["confirmacion"],
+  });
+const registro = nuevaContrasena.safeExtend({
+  nombre: z.string().trim().min(1, "Escribe tu nombre."),
+  correo: correoValido,
+  aceptaTerminos: z.boolean().refine(Boolean, "Debes aceptar los términos para continuar."),
 });
+const acceso = z.object({ correo: correoValido, contrasena: z.string().min(1, "Escribe tu contraseña.") });
+const recuperacion = z.object({ correo: correoValido });
+const codigoValido = z.string().regex(/^\d{6}$/, "Escribe el código de seis dígitos.");
+const verificacion = z.object({ codigo: z.string().trim().min(1, "Escribe el código."), confiarDispositivo: z.boolean() });
 
-const recoverySchema = z.object({ email: z.string().trim().email("Escribe un correo válido.") });
-const otpSchema = z.object({ code: z.string().min(1, "Escribe el código de verificación.").max(9, "El código no tiene el formato esperado.") });
-
-type RegisterValues = z.infer<typeof registerSchema>;
-type LoginValues = z.infer<typeof loginSchema>;
-type RecoveryValues = z.infer<typeof recoverySchema>;
-type OtpValues = z.infer<typeof otpSchema>;
-
-function PreviewNote({ children }: { children: ReactNode }) {
-  return <FormMessage tone="info">{children}</FormMessage>;
-}
-
-function PasswordField({ id, label, registration, error, autoComplete }: { id: string; label: string; registration: UseFormRegisterReturn; error?: string; autoComplete?: string }) {
-  const [visible, setVisible] = useState(false);
+function CampoContrasena({ id, etiqueta, registro, error, actual }: {
+  id: string; etiqueta: string; registro: UseFormRegisterReturn; error?: string; actual?: boolean;
+}) {
+  const [visible, mostrar] = useState(false);
   return (
-    <Field id={id} label={label} error={error}>
+    <Field id={id} label={etiqueta} error={error}>
       <div className="password-input-wrap">
-        <TextInput autoComplete={autoComplete ?? "new-password"} id={id} type={visible ? "text" : "password"} {...registration} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined} />
-        <button aria-label={visible ? "Ocultar contraseña" : "Mostrar contraseña"} className="password-toggle" onClick={() => setVisible(!visible)} type="button">
-          {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+        <TextInput id={id} autoComplete={actual ? "current-password" : "new-password"} type={visible ? "text" : "password"}
+          {...registro} aria-invalid={Boolean(error)} aria-describedby={error ? id + "-error" : undefined} />
+        <button aria-label={visible ? "Ocultar " + etiqueta.toLowerCase() : "Mostrar " + etiqueta.toLowerCase()}
+          className="password-toggle" onClick={() => mostrar(!visible)} type="button">
+          {visible ? <EyeOff aria-hidden="true" size={19} /> : <Eye aria-hidden="true" size={19} />}
         </button>
       </div>
     </Field>
   );
 }
 
-export function RegisterForm() {
-  const router = useRouter();
-  const [showPreview, setShowPreview] = useState(false);
-  const [googleDemo, setGoogleDemo] = useState(false);
-  const { control, register, handleSubmit, formState: { errors, isSubmitting } } = useForm<RegisterValues>({
-    resolver: zodResolver(registerSchema),
-    defaultValues: { name: "", email: "", password: "", confirmPassword: "", terms: false },
-  });
-  const password = useWatch({ control, name: "password" }) || "";
+function BotonGoogle({ alta = false, retorno = "/inicio", validarTerminos, deshabilitado }: {
+  alta?: boolean; retorno?: string; validarTerminos?: () => Promise<boolean>; deshabilitado: boolean;
+}) {
+  const [error, guardarError] = useState("");
+  const [enCurso, guardarEnCurso] = useState(false);
 
-  function onSubmit() {
-    setShowPreview(true);
-    window.sessionStorage.setItem("fingenius-flow", "registro");
-    window.setTimeout(() => router.push("/verificar-codigo?origen=registro"), 450);
+  async function continuar() {
+    guardarError("");
+    guardarEnCurso(true);
+    try {
+      if (!validarTerminos || await validarTerminos()) await iniciarGoogle(retorno, alta);
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo));
+    } finally {
+      guardarEnCurso(false);
+    }
+  }
+
+  return (
+    <>
+      {error && <FormMessage tone="error">{error}</FormMessage>}
+      <button className={alta ? "google-button register-google" : "google-button"} disabled={deshabilitado || enCurso}
+        onClick={continuar} type="button">
+        <GoogleMark />{alta ? "Registrarme con Google" : "Continuar con Google"}
+      </button>
+    </>
+  );
+}
+
+export function RegisterForm({ retorno = "/inicio" }: { retorno?: string }) {
+  const router = useRouter();
+  const [error, guardarError] = useState("");
+  const { control, register, handleSubmit, trigger, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(registro),
+    defaultValues: { nombre: "", correo: "", contrasena: "", confirmacion: "", aceptaTerminos: false },
+  });
+  const contrasena = useWatch({ control, name: "contrasena" });
+
+  async function registrar(datos: z.infer<typeof registro>) {
+    guardarError("");
+    try {
+      const { desafioId } = await enviarIdentidad<{ desafioId: string }>("/registro", { ...datos, versionTerminos: VERSION_TERMINOS });
+      sessionStorage.setItem(CLAVE_DESAFIO_CORREO, JSON.stringify({ desafioId, correo: datos.correo }));
+      router.replace(conRetorno("/verificar-codigo?origen=registro", retorno));
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo));
+    }
   }
 
   return (
     <section className="form-card">
-      <div className="form-card-heading">
-        <h2>Datos de registro</h2>
-        <p>Completa tus datos para empezar.</p>
-      </div>
-      {showPreview ? <PreviewNote>Validación completa. Continuarás con la verificación de tu cuenta.</PreviewNote> : null}
-      {googleDemo ? <PreviewNote>El registro con Google se conectará con el servicio de identidad.</PreviewNote> : null}
-      <button className="google-button register-google" onClick={() => setGoogleDemo(true)} type="button"><GoogleMark />Registrarme con Google</button>
+      <div className="form-card-heading"><h2>Datos de registro</h2></div>
+      <BotonGoogle alta retorno={retorno} deshabilitado={isSubmitting}
+        validarTerminos={() => trigger("aceptaTerminos", { shouldFocus: true })} />
       <div className="form-divider"><span>o con tu correo</span></div>
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <Field id="name" label="Nombre" error={errors.name?.message}>
-          <TextInput autoComplete="name" id="name" placeholder="Tu nombre completo" {...register("name")} aria-invalid={Boolean(errors.name)} aria-describedby={errors.name ? "name-error" : undefined} />
+      {error && <FormMessage tone="error">{error}</FormMessage>}
+      <form noValidate onSubmit={handleSubmit(registrar)}>
+        <Field id="nombre" label="Nombre" error={errors.nombre?.message}>
+          <TextInput autoComplete="name" id="nombre" {...register("nombre")}
+            aria-invalid={Boolean(errors.nombre)} aria-describedby={errors.nombre ? "nombre-error" : undefined} />
         </Field>
-        <Field id="register-email" label="Correo electrónico" error={errors.email?.message}>
-          <TextInput autoComplete="email" id="register-email" placeholder="nombre@correo.com" type="email" {...register("email")} aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? "register-email-error" : undefined} />
+        <Field id="registro-correo" label="Correo electrónico" error={errors.correo?.message}>
+          <TextInput autoComplete="email" id="registro-correo" type="email" {...register("correo")}
+            aria-invalid={Boolean(errors.correo)} aria-describedby={errors.correo ? "registro-correo-error" : undefined} />
         </Field>
-        <PasswordField id="password" label="Contraseña" registration={register("password")} error={errors.password?.message} />
-        <PasswordChecklist minLength={12} value={password} />
-        <PasswordField id="confirmPassword" label="Confirmar contraseña" registration={register("confirmPassword")} error={errors.confirmPassword?.message} />
+        <CampoContrasena id="registro-contrasena" etiqueta="Contraseña" registro={register("contrasena")} error={errors.contrasena?.message} />
+        <PasswordChecklist value={contrasena} />
+        <CampoContrasena id="registro-confirmacion" etiqueta="Confirmar contraseña" registro={register("confirmacion")} error={errors.confirmacion?.message} />
         <label className="checkbox-row terms-row">
-          <input type="checkbox" {...register("terms")} aria-invalid={Boolean(errors.terms)} aria-describedby={errors.terms ? "terms-error" : undefined} />
+          <input type="checkbox" {...register("aceptaTerminos")} aria-invalid={Boolean(errors.aceptaTerminos)}
+            aria-describedby={errors.aceptaTerminos ? "terminos-error" : undefined} />
           <span>Acepto los <strong>Términos de uso</strong> y el <strong>Aviso de privacidad</strong>.</span>
         </label>
-        {errors.terms ? <span className="field-error" id="terms-error">{errors.terms.message}</span> : null}
+        {errors.aceptaTerminos && <span className="field-error" id="terminos-error" role="alert">{errors.aceptaTerminos.message}</span>}
         <button className="button button-primary form-submit" disabled={isSubmitting} type="submit">Crear cuenta</button>
       </form>
-      <p className="form-switch">¿Ya tienes cuenta? <Link href="/iniciar-sesion">Inicia sesión</Link></p>
+      <p className="form-switch">¿Ya tienes cuenta? <Link href={conRetorno("/iniciar-sesion", retorno)}>Inicia sesión</Link></p>
     </section>
   );
 }
 
-export function LoginForm() {
+export function LoginForm({ retorno }: { retorno: string }) {
   const router = useRouter();
-  const [errorDemo, setErrorDemo] = useState(false);
-  const [googleDemo, setGoogleDemo] = useState(false);
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<LoginValues>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "", remember: false },
+  const [error, guardarError] = useState("");
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(acceso), defaultValues: { correo: "", contrasena: "" },
   });
 
-  function onSubmit() {
-    setErrorDemo(false);
-    window.sessionStorage.setItem("fingenius-flow", "login");
-    router.push("/verificar-codigo?origen=login");
+  async function ingresar(datos: z.infer<typeof acceso>) {
+    guardarError("");
+    try {
+      const resultado = await enviarIdentidad<RespuestaLogin>("/login", datos);
+      sessionStorage.removeItem(CLAVE_RESPALDOS);
+      if (resultado.siguientePaso === "verificar_correo") {
+        sessionStorage.setItem(CLAVE_DESAFIO_CORREO, JSON.stringify({ desafioId: resultado.desafioId, correo: datos.correo }));
+        router.replace(conRetorno("/verificar-codigo?origen=registro", retorno));
+        return;
+      }
+      sessionStorage.removeItem(CLAVE_DESAFIO_CORREO);
+      router.replace(rutaDelAcceso(resultado.siguientePaso, retorno));
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo, true));
+    }
   }
 
   return (
     <section className="form-card">
-      <div className="form-card-heading">
-        <h2>Datos de acceso</h2>
-        <p>Usa el método que elegiste al registrarte.</p>
-      </div>
-      {errorDemo ? <FormMessage tone="error"><strong>El correo o la contraseña no son correctos.</strong><br />Te quedan 2 intentos antes de que se bloquee la cuenta.</FormMessage> : null}
-      {googleDemo ? <PreviewNote>El acceso con Google se conectará con el servicio de identidad.</PreviewNote> : null}
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <Field id="login-email" label="Correo electrónico" error={errors.email?.message}>
-          <TextInput autoComplete="email" id="login-email" placeholder="nombre@correo.com" type="email" {...register("email")} aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? "login-email-error" : undefined} />
+      <div className="form-card-heading"><h2>Datos de acceso</h2><p>Usa el método que elegiste al registrarte.</p></div>
+      {error && <FormMessage tone="error">{error}</FormMessage>}
+      <form noValidate onSubmit={handleSubmit(ingresar)}>
+        <Field id="acceso-correo" label="Correo electrónico" error={errors.correo?.message}>
+          <TextInput autoComplete="email" id="acceso-correo" type="email" {...register("correo")}
+            aria-invalid={Boolean(errors.correo)} aria-describedby={errors.correo ? "acceso-correo-error" : undefined} />
         </Field>
-        <PasswordField id="login-password" label="Contraseña" registration={register("password")} error={errors.password?.message} autoComplete="current-password" />
-        <button className="google-button" onClick={() => setGoogleDemo(true)} type="button"><GoogleMark />Continuar con Google</button>
-        <div className="login-options">
-          <label className="checkbox-row"><input type="checkbox" {...register("remember")} /><span>Recordar este dispositivo</span></label>
-          <Link href="/recuperacion">¿Olvidaste tu contraseña?</Link>
-        </div>
+        <CampoContrasena id="acceso-contrasena" etiqueta="Contraseña" registro={register("contrasena")} error={errors.contrasena?.message} actual />
+        <div className="login-options"><Link href="/recuperacion">¿Olvidaste tu contraseña?</Link></div>
         <button className="button button-primary form-submit" disabled={isSubmitting} type="submit">Iniciar sesión</button>
-        <button className="button button-secondary demo-error-button" onClick={() => { setErrorDemo(true); setGoogleDemo(false); }} type="button">Probar error de acceso</button>
+        <BotonGoogle retorno={retorno} deshabilitado={isSubmitting} />
       </form>
-      <p className="form-switch">¿Aún no tienes cuenta? <Link href="/registro">Crea tu cuenta</Link></p>
+      <p className="form-switch">¿Aún no tienes cuenta? <Link href={conRetorno("/registro", retorno)}>Crea tu cuenta</Link></p>
     </section>
   );
 }
 
 export function RecoveryForm() {
-  const [submitted, setSubmitted] = useState(false);
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<RecoveryValues>({
-    resolver: zodResolver(recoverySchema),
-    defaultValues: { email: "" },
+  const [enviado, guardarEnviado] = useState(false);
+  const [error, guardarError] = useState("");
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(recuperacion), defaultValues: { correo: "" },
   });
 
-  function onSubmit() {
-    setSubmitted(true);
+  async function solicitarEnlace(datos: z.infer<typeof recuperacion>) {
+    guardarError("");
+    guardarEnviado(false);
+    try {
+      await enviarIdentidad("/recuperacion", datos);
+      guardarEnviado(true);
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo));
+    }
   }
 
   return (
     <section className="form-card">
-      <div className="form-card-heading">
-        <h2>Correo de recuperación</h2>
-        <p>Te enviaremos un enlace de un solo uso.</p>
-      </div>
-      {submitted ? <FormMessage>Si el correo está registrado, recibirás un enlace para recuperar tu acceso.</FormMessage> : null}
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <Field id="recovery-email" label="Correo electrónico" error={errors.email?.message}>
-          <TextInput autoComplete="email" id="recovery-email" placeholder="nombre@correo.com" type="email" {...register("email")} aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? "recovery-email-error" : undefined} />
+      <div className="form-card-heading"><h2>Correo de recuperación</h2></div>
+      {error && <FormMessage tone="error">{error}</FormMessage>}
+      {enviado && <FormMessage>Si el correo está registrado, recibirás un enlace para recuperar tu acceso.</FormMessage>}
+      <form noValidate onSubmit={handleSubmit(solicitarEnlace)}>
+        <Field id="recuperacion-correo" label="Correo electrónico" error={errors.correo?.message}>
+          <TextInput autoComplete="email" id="recuperacion-correo" type="email" {...register("correo")}
+            aria-invalid={Boolean(errors.correo)} aria-describedby={errors.correo ? "recuperacion-correo-error" : undefined} />
         </Field>
-        <button className="button button-primary form-submit recovery-submit" disabled={isSubmitting} type="submit">{submitted ? "Reenviar enlace" : "Enviar enlace"}</button>
+        <button className="button button-primary form-submit recovery-submit" disabled={isSubmitting} type="submit">
+          {enviado ? "Reenviar enlace" : "Enviar enlace"}
+        </button>
       </form>
-      <p className="form-switch">¿Recordaste tu contraseña? <Link href="/iniciar-sesion">Volver al acceso</Link></p>
+      <p className="form-switch"><Link href="/iniciar-sesion">Volver al acceso</Link></p>
     </section>
   );
 }
 
-export function OtpForm({ fromRegistration }: { fromRegistration: boolean }) {
-  const router = useRouter();
-  const [backupMode, setBackupMode] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
-  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<OtpValues>({ resolver: zodResolver(otpSchema), defaultValues: { code: "" } });
+export function ConfirmarRecuperacionForm() {
+  const [token, guardarToken] = useState<string | null>();
+  const [error, guardarError] = useState("");
+  const [confirmado, guardarConfirmado] = useState(false);
+  const { control, register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(nuevaContrasena), defaultValues: { contrasena: "", confirmacion: "" },
+  });
+  const contrasena = useWatch({ control, name: "contrasena" });
 
-  function onSubmit(values: OtpValues) {
-    const validCode = backupMode ? /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(values.code) : /^\d{6}$/.test(values.code);
-    if (!validCode) {
-      setError("code", { type: "manual", message: backupMode ? "Usa el formato XXXX-XXXX de tu código de respaldo." : "Escribe los 6 dígitos del código." });
+  useEffect(() => {
+    let vigente = true;
+    queueMicrotask(() => {
+      if (!vigente) return;
+      const { hash, pathname, search } = window.location;
+      if (hash) window.history.replaceState(null, "", pathname + search);
+      guardarToken(new URLSearchParams(hash.slice(1)).get("token"));
+    });
+    return () => { vigente = false; };
+  }, []);
+
+  async function confirmar(datos: z.infer<typeof nuevaContrasena>) {
+    guardarError("");
+    try {
+      await enviarIdentidad("/recuperacion/confirmar", { token, ...datos });
+      sessionStorage.removeItem(CLAVE_RESPALDOS);
+      reset();
+      guardarToken(null);
+      guardarConfirmado(true);
+    } catch (fallo) {
+      if (fallo instanceof ErrorApi && fallo.errors?.token) guardarToken(null);
+      guardarError(mensajeIdentidad(fallo));
+    }
+  }
+
+  return (
+    <section className="form-card">
+      {confirmado ? <FormMessage>Contraseña actualizada. Ya puedes iniciar sesión.</FormMessage> : (
+        <>
+          {token === undefined && <FormMessage tone="info">Leyendo el enlace…</FormMessage>}
+          {token === null && <FormMessage tone="error">{error || "El enlace de recuperación no es válido."}</FormMessage>}
+          {token === null && <Link className="text-link" href="/recuperacion">Solicitar otro enlace</Link>}
+          {token && (
+            <>
+              {error && <FormMessage tone="error">{error}</FormMessage>}
+              <form noValidate onSubmit={handleSubmit(confirmar)}>
+                <CampoContrasena id="nueva-contrasena" etiqueta="Nueva contraseña" registro={register("contrasena")} error={errors.contrasena?.message} />
+                <PasswordChecklist value={contrasena} />
+                <CampoContrasena id="nueva-confirmacion" etiqueta="Confirmar contraseña" registro={register("confirmacion")} error={errors.confirmacion?.message} />
+                <button className="button button-primary form-submit" disabled={isSubmitting} type="submit">Cambiar contraseña</button>
+              </form>
+            </>
+          )}
+        </>
+      )}
+      <p className="form-switch"><Link href="/iniciar-sesion">Volver al acceso</Link></p>
+    </section>
+  );
+}
+
+export function OtpForm({ verificarCorreo, retorno }: { verificarCorreo: boolean; retorno: string }) {
+  const router = useRouter();
+  const [usarRespaldo, guardarUsarRespaldo] = useState(false);
+  const [error, guardarError] = useState("");
+  const [aviso, guardarAviso] = useState("");
+  const [reenviando, guardarReenviando] = useState(false);
+  const [terminado, guardarTerminado] = useState(false);
+  const { register, handleSubmit, setError, setFocus, resetField, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(verificacion), defaultValues: { codigo: "", confiarDispositivo: false },
+  });
+
+  function leerDesafio(): DesafioCorreo {
+    const desafio = sessionStorage.getItem(CLAVE_DESAFIO_CORREO);
+    if (!desafio) throw new ErrorApi("No hay un código pendiente. Inicia sesión para solicitarlo.", 400);
+    return JSON.parse(desafio) as DesafioCorreo;
+  }
+
+  async function verificar({ codigo, confiarDispositivo }: z.infer<typeof verificacion>) {
+    guardarError("");
+    guardarAviso("");
+    if (!usarRespaldo && !codigoValido.safeParse(codigo).success) {
+      setError("codigo", { message: "Escribe el código de seis dígitos." }, { shouldFocus: true });
       return;
     }
-    setShowSuccess(true);
-    if (fromRegistration) window.setTimeout(() => router.push("/configurar-segundo-factor"), 700);
+    try {
+      if (verificarCorreo) {
+        await enviarIdentidad("/correo/verificar", { desafioId: leerDesafio().desafioId, codigo });
+        sessionStorage.removeItem(CLAVE_DESAFIO_CORREO);
+        router.replace(conRetorno("/iniciar-sesion", retorno));
+      } else {
+        await enviarIdentidad("/mfa/verificar", {
+          ...(usarRespaldo ? { codigoRespaldo: codigo } : { codigo }), confiarDispositivo,
+        });
+        router.replace(retorno);
+      }
+      guardarTerminado(true);
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo));
+      if (fallo instanceof ErrorApi && (fallo.status === 401 || fallo.status === 423)) guardarTerminado(true);
+      else setFocus("codigo");
+    }
+  }
+
+  async function reenviar() {
+    guardarError("");
+    guardarAviso("");
+    guardarReenviando(true);
+    try {
+      const desafio = leerDesafio();
+      const { desafioId } = await enviarIdentidad<{ desafioId: string }>("/correo/reenviar", desafio);
+      sessionStorage.setItem(CLAVE_DESAFIO_CORREO, JSON.stringify({ ...desafio, desafioId }));
+      resetField("codigo");
+      setFocus("codigo");
+      guardarAviso("Si corresponde, recibirás un nuevo código en tu correo.");
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo));
+    } finally {
+      guardarReenviando(false);
+    }
   }
 
   return (
     <section className="form-card otp-card">
       <div className="otp-icon"><ShieldCheck aria-hidden="true" size={24} /></div>
       <div className="form-card-heading">
-        <h2>{fromRegistration ? "Verifica tu correo" : "Escribe tu código"}</h2>
-        <p>{fromRegistration ? "Ingresa el código de 6 dígitos que enviamos a tu correo." : "Abre tu app autenticadora y escribe el código de 6 dígitos."}</p>
+        <h2>{verificarCorreo ? "Verifica tu correo" : "Escribe tu código"}</h2>
+        <p>{verificarCorreo ? "Ingresa el código de 6 dígitos que enviamos a tu correo." : "Usa tu app autenticadora o un código de respaldo."}</p>
       </div>
-      {showSuccess ? <PreviewNote>{fromRegistration ? "Código validado. Continuando con la configuración de seguridad…" : "Código validado."}</PreviewNote> : null}
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <Field id="otp-code" label={backupMode ? "Código de respaldo" : "Código de verificación"} error={errors.code?.message}>
-          <TextInput autoComplete="one-time-code" autoFocus className={backupMode ? "text-input backup-input" : "text-input otp-input"} id="otp-code" inputMode={backupMode ? "text" : "numeric"} maxLength={backupMode ? 9 : 6} placeholder={backupMode ? "K7Q2-9WX4" : "000000"} {...register("code", { onChange: () => setShowSuccess(false) })} aria-invalid={Boolean(errors.code)} aria-describedby={errors.code ? "otp-code-error" : undefined} />
+      {error && <FormMessage tone="error">{error}</FormMessage>}
+      {aviso && <FormMessage>{aviso}</FormMessage>}
+      <form noValidate onSubmit={handleSubmit(verificar)}>
+        <Field id="otp-code" label={usarRespaldo ? "Código de respaldo" : "Código de verificación"} error={errors.codigo?.message}>
+          <TextInput autoComplete="one-time-code" autoFocus className={usarRespaldo ? "text-input backup-input" : "text-input otp-input"}
+            id="otp-code" inputMode={usarRespaldo ? "text" : "numeric"} maxLength={usarRespaldo ? 20 : 6}
+            {...register("codigo")} aria-invalid={Boolean(errors.codigo)} aria-describedby={errors.codigo ? "otp-code-error" : undefined} />
         </Field>
-        <div className="security-notice"><ShieldCheck aria-hidden="true" size={20} /><span>Detectamos un dispositivo nuevo. Te enviaremos un aviso cuando entres.</span></div>
-        <button className="button button-primary form-submit" disabled={isSubmitting} type="submit">{fromRegistration ? "Verificar correo" : "Verificar y entrar"}</button>
+        {!verificarCorreo && (
+          <label className="checkbox-row">
+            <input type="checkbox" {...register("confiarDispositivo")} />
+            <span>Confiar en este dispositivo por 30 días</span>
+          </label>
+        )}
+        <button className="button button-primary form-submit" disabled={isSubmitting || reenviando || terminado} type="submit">
+          {verificarCorreo ? "Verificar correo" : "Verificar y entrar"}
+        </button>
       </form>
-      <p className="form-switch">¿Perdiste tu segundo factor? <button className="text-action" onClick={() => { setBackupMode(!backupMode); setShowSuccess(false); }} type="button">{backupMode ? "Usa la app autenticadora" : "Usa un código de respaldo"}</button></p>
+      <p className="form-switch">
+        {verificarCorreo ? (
+          <button className="text-action" disabled={reenviando || isSubmitting || terminado} onClick={reenviar} type="button">Reenviar código</button>
+        ) : (
+          <button className="text-action" disabled={isSubmitting || terminado} type="button" onClick={() => {
+            guardarUsarRespaldo(!usarRespaldo);
+            guardarError("");
+            resetField("codigo");
+            setFocus("codigo");
+          }}>{usarRespaldo ? "Usar la app autenticadora" : "Usar un código de respaldo"}</button>
+        )}
+      </p>
     </section>
   );
 }
 
-export function SetupFactorForm() {
+export function SetupFactorForm({ retorno }: { retorno: string }) {
   const router = useRouter();
-  const [method, setMethod] = useState<"app" | "email">("app");
-  const [copied, setCopied] = useState(false);
-  const [activated, setActivated] = useState(false);
-  const [setupCode, setSetupCode] = useState("");
-  const [setupError, setSetupError] = useState("");
+  const peticion = useRef<Promise<ConfiguracionMfa>>(null);
+  const [configuracion, guardarConfiguracion] = useState<ConfiguracionMfa>();
+  const [error, guardarError] = useState("");
+  const [terminado, guardarTerminado] = useState(false);
+  const { register, handleSubmit, setFocus, formState: { errors, isSubmitting } } = useForm({
+    resolver: zodResolver(z.object({ codigo: codigoValido })), defaultValues: { codigo: "" },
+  });
+
+  useEffect(() => {
+    let vigente = true;
+    peticion.current ??= enviarIdentidad<ConfiguracionMfa>("/mfa/configurar");
+    void peticion.current.then(
+      (datos) => { if (vigente) guardarConfiguracion(datos); },
+      (fallo: unknown) => { if (vigente) guardarError(mensajeIdentidad(fallo)); },
+    );
+    return () => { vigente = false; };
+  }, []);
+
+  async function confirmar({ codigo }: { codigo: string }) {
+    guardarError("");
+    try {
+      const { codigosRespaldo } = await enviarIdentidad<Pick<RespaldosMfa, "codigosRespaldo">>("/mfa/confirmar", { codigo });
+      sessionStorage.setItem(CLAVE_RESPALDOS, JSON.stringify({ codigosRespaldo, retorno }));
+      guardarTerminado(true);
+      router.replace("/inicio");
+    } catch (fallo) {
+      guardarError(mensajeIdentidad(fallo));
+      if (fallo instanceof ErrorApi && fallo.status === 401) guardarTerminado(true);
+      else setFocus("codigo");
+    }
+  }
 
   return (
-    <section className="form-card factor-card">
-      <div className="factor-progress" aria-label="Paso 2 de 3">
-        <span className="complete">1. Correo verificado</span><span className="current">2. Segundo factor</span><span>3. Códigos de respaldo</span>
-      </div>
-      <div className="form-card-heading"><h2>Activa el segundo factor</h2><p>Elige cómo quieres confirmar que eres tú.</p></div>
-      <div className="factor-options" role="group" aria-label="Método de verificación">
-        <button aria-pressed={method === "app"} className={method === "app" ? "factor-option selected" : "factor-option"} onClick={() => setMethod("app")} type="button"><ShieldCheck size={20} /><strong>App autenticadora</strong><span>Recomendado</span></button>
-        <button aria-pressed={method === "email"} className={method === "email" ? "factor-option selected" : "factor-option"} onClick={() => setMethod("email")} type="button"><span className="factor-option-icon">@</span><strong>Código por correo</strong></button>
-      </div>
-      <div className="setup-instructions">
-        <div aria-label="Código QR de ejemplo" className="qr-placeholder" role="img"><span /></div>
-        <div><strong>{method === "app" ? "1. Escanea el código QR" : "1. Revisa tu correo"}</strong><p>{method === "app" ? "2. Escribe el código de 6 dígitos que aparece en tu app." : "Te enviaremos un código de 6 dígitos para confirmar tu dirección."}</p></div>
-      </div>
-      <Field id="setup-code" label="Código de verificación" error={setupError}>
-        <TextInput className="otp-input" id="setup-code" inputMode="numeric" maxLength={6} onChange={(event) => { setSetupCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setSetupError(""); }} placeholder="000000" value={setupCode} aria-invalid={Boolean(setupError)} aria-describedby={setupError ? "setup-code-error" : undefined} />
-      </Field>
-      <div className="backup-codes">
-        <div><strong>Códigos de respaldo</strong><button className="text-action" onClick={() => { void navigator.clipboard?.writeText("K7Q2-9WX4 M3P8-L1ZD R6T4-H2NB"); setCopied(true); }} type="button">{copied ? "Copiados" : "Copiar"}</button></div>
-        <div className="backup-code-list"><code>K7Q2-9WX4</code><code>M3P8-L1ZD</code><code>R6T4-H2NB</code></div>
-        <p>Cada código funciona una sola vez. Guárdalos en un lugar seguro.</p>
-      </div>
-      {activated ? <PreviewNote>Segundo factor configurado. Volviendo al acceso…</PreviewNote> : null}
-      <button className="button button-primary form-submit" onClick={() => { if (setupCode.length !== 6) { setSetupError("Escribe los 6 dígitos del código para continuar."); return; } setActivated(true); window.setTimeout(() => router.push("/iniciar-sesion"), 800); }} type="button">Activar y continuar</button>
+    <section className="form-card">
+      <div className="form-card-heading"><h2>Activa el segundo factor</h2></div>
+      {error && <FormMessage tone="error">{error}</FormMessage>}
+      {!configuracion && !error && <FormMessage tone="info">Preparando la configuración…</FormMessage>}
+      {configuracion && (
+        <>
+          <div className="setup-instructions">
+            <QRCodeSVG value={configuracion.uri} size={112} marginSize={4} title="Código QR para la app autenticadora" />
+            <div><strong>Escanea el código con tu app autenticadora</strong><p>Clave manual <code>{configuracion.secreto}</code></p></div>
+          </div>
+          <form noValidate onSubmit={handleSubmit(confirmar)}>
+            <Field id="setup-code" label="Código de verificación" error={errors.codigo?.message}>
+              <TextInput autoComplete="one-time-code" autoFocus className="text-input otp-input" id="setup-code" inputMode="numeric"
+                maxLength={6} {...register("codigo")} aria-invalid={Boolean(errors.codigo)}
+                aria-describedby={errors.codigo ? "setup-code-error" : undefined} />
+            </Field>
+            <button className="button button-primary form-submit" disabled={isSubmitting || terminado} type="submit">Activar y continuar</button>
+          </form>
+        </>
+      )}
+      {error && <p className="form-switch"><Link href={conRetorno("/iniciar-sesion", retorno)}>Volver al acceso</Link></p>}
+    </section>
+  );
+}
+
+const avisosGoogle: Record<string, string> = {
+  cuenta_existente: "El correo ya pertenece a una cuenta. Inicia sesión con el método que elegiste al registrarte.",
+  correo_no_verificado: "Google no pudo confirmar tu correo. Puedes registrarte con correo y contraseña.",
+  bloqueado: "Bloqueado hasta verificar tu identidad. Contacta a soporte para desbloquear la cuenta.",
+  rechazado: "No se pudo verificar tu acceso con Google.",
+  cancelado: "Se canceló el acceso con Google.",
+};
+
+export function RetornoGoogle({ resultado }: { resultado?: string }) {
+  const router = useRouter();
+  const procesado = useRef(false);
+  const continuar = resultado === "configurar_mfa" || resultado === "resolver_mfa" || resultado === "sesion_abierta";
+  const requiereTerminos = resultado === "terminos_requeridos";
+
+  useEffect(() => {
+    if (procesado.current) return;
+    procesado.current = true;
+    const retorno = retornoInterno(sessionStorage.getItem(CLAVE_RETORNO_GOOGLE));
+    sessionStorage.removeItem(CLAVE_RETORNO_GOOGLE);
+    if (continuar) {
+      sessionStorage.removeItem(CLAVE_RESPALDOS);
+      sessionStorage.removeItem(CLAVE_DESAFIO_CORREO);
+      router.replace(rutaDelAcceso(resultado, retorno));
+    }
+    if (requiereTerminos) router.replace(conRetorno("/registro", retorno));
+  }, [continuar, requiereTerminos, resultado, router]);
+
+  return (
+    <section className="form-card">
+      {continuar || requiereTerminos ? <FormMessage tone="info">Continuando con el acceso…</FormMessage> : (
+        <>
+          <FormMessage tone="error">
+            {(resultado && Object.hasOwn(avisosGoogle, resultado) ? avisosGoogle[resultado] : undefined)
+              ?? "No se pudo completar el acceso con Google. Intenta de nuevo."}
+          </FormMessage>
+          <Link className="text-link" href={resultado === "correo_no_verificado" ? "/registro" : "/iniciar-sesion"}>
+            {resultado === "correo_no_verificado" ? "Ir al registro" : "Volver al acceso"}
+          </Link>
+        </>
+      )}
     </section>
   );
 }
