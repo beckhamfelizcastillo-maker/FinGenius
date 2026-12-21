@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { Brand } from "@/app/components/brand";
 import { LandingHeader } from "@/app/components/landing-header";
 import { LandingHero, LandingSections } from "@/app/components/landing-motion";
 import { MotionToggle } from "@/app/components/motion-toggle";
@@ -17,7 +18,7 @@ export default function LandingPage() {
       </section>
       <footer className="landing-footer">
         <div className="landing-footer-top">
-          <div><div className="footer-wordmark">FinGenius</div><p>Finanzas personales con más claridad.</p></div>
+          <div><Brand /><p>Finanzas personales con más claridad.</p></div>
           <span className="footer-origin">República Dominicana</span>
         </div>
         <div className="landing-footer-bottom"><span>© {new Date().getFullYear()} FinGenius · República Dominicana</span><Link href="/recuperacion">Recuperar acceso</Link><MotionToggle /></div>

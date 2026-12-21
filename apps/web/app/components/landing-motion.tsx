@@ -47,9 +47,9 @@ export function LandingHero() {
           <div className="preview-change"><span className="change-icon"><ArrowUpRight aria-hidden="true" size={15} /></span><strong>+ RD$12,400</strong><span>este mes</span></div>
           <div aria-label="Gráfico ascendente del saldo" className="preview-chart" role="img">
             <svg viewBox="0 0 540 176" preserveAspectRatio="none">
-              <defs><linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3f91b2" stopOpacity=".26" /><stop offset="100%" stopColor="#3f91b2" stopOpacity="0" /></linearGradient></defs>
+              <defs><linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2075b7" stopOpacity=".26" /><stop offset="100%" stopColor="#2075b7" stopOpacity="0" /></linearGradient></defs>
               <path d="M0 142 C38 128 51 135 82 119 S128 125 160 104 S204 109 240 83 S291 93 324 68 S365 79 401 51 S456 70 492 35 S523 43 540 20 L540 176 L0 176Z" fill="url(#area-fill)" />
-              <path d="M0 142 C38 128 51 135 82 119 S128 125 160 104 S204 109 240 83 S291 93 324 68 S365 79 401 51 S456 70 492 35 S523 43 540 20" fill="none" stroke="#207587" strokeWidth="4" strokeLinecap="round" />
+              <path d="M0 142 C38 128 51 135 82 119 S128 125 160 104 S204 109 240 83 S291 93 324 68 S365 79 401 51 S456 70 492 35 S523 43 540 20" fill="none" stroke="#2075b7" strokeWidth="4" strokeLinecap="round" />
               <circle cx="540" cy="20" r="6" fill="#ff9326" stroke="#fff" strokeWidth="3" />
             </svg>
             <div className="chart-labels"><span>Jun</span><span>Jul</span><span>Ago</span><span>Sep</span><span>Oct</span><span>Nov</span></div>

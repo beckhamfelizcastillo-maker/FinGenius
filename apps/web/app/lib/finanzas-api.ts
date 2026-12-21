@@ -352,9 +352,10 @@ export function consultarHistorial(id: string, signal?: AbortSignal): Promise<Ca
 
 export type Resumen = {
   cuentas: Cuenta[];
-  recientes: Transaccion[];
+  confirmadas: Transaccion[];
+  porRevisar: number;
+  categorias: Categoria[];
   periodo: { desde: string; hasta: string };
-  totales: Record<Moneda, { ingresos: string; gastos: string }>;
 };
 
 export function hoyEnSantoDomingo(): string {
@@ -393,51 +394,36 @@ export function sumarDinero(...montos: string[]): string {
   return desdeDiezMiles(montos.reduce((total, monto) => total + aDiezMiles(monto), 0n));
 }
 
+/** Todas las transacciones confirmadas del intervalo, página por página. */
+export async function listarConfirmadas(desde: string, hasta: string, signal?: AbortSignal): Promise<Transaccion[]> {
+  const elementos: Transaccion[] = [];
+  let total = 1;
+  for (let pagina = 1; elementos.length < total; pagina += 1) {
+    const actual = await listarTransacciones({ estado: "confirmada", desde, hasta, pagina, tamano: 100 }, signal);
+    if (actual.elementos.length === 0) break;
+    elementos.push(...actual.elementos);
+    total = actual.total;
+  }
+  return elementos;
+}
+
 export async function cargarResumen(signal?: AbortSignal): Promise<Resumen> {
   const hasta = hoyEnSantoDomingo();
-  const desde = `${hasta.slice(0, 7)}-01`;
-  const [cuentas, recientes, primeraPagina] = await Promise.all([
-    solicitar<Cuenta[]>("/api/cuentas", { signal }),
-    listarTransacciones({ estado: "confirmada", pagina: 1, tamano: 5 }, signal),
-    listarTransacciones({ estado: "confirmada", desde, hasta, pagina: 1, tamano: 100 }, signal),
+  const [anio, mes] = hasta.split("-").map(Number);
+  const desde = new Date(Date.UTC(anio, mes - 6, 1)).toISOString().slice(0, 10);
+  const [cuentas, confirmadas, pendientes, categorias] = await Promise.all([
+    listarCuentas(false, signal),
+    listarConfirmadas(desde, hasta, signal),
+    listarTransacciones({ estado: "por_revisar", pagina: 1, tamano: 1 }, signal),
+    listarCategorias(true, signal),
   ]);
-
-  const cantidadPaginas = Math.ceil(primeraPagina.total / primeraPagina.tamano);
-  const paginasRestantes: PaginaTransacciones[] = [];
-  for (let numeroPagina = 2; numeroPagina <= cantidadPaginas; numeroPagina += 1) {
-    paginasRestantes.push(await listarTransacciones({
-      estado: "confirmada",
-      desde,
-      hasta,
-      pagina: numeroPagina,
-      tamano: primeraPagina.tamano,
-    }, signal));
-  }
-  const movimientos = [primeraPagina, ...paginasRestantes].flatMap((pagina) => pagina.elementos);
-  const totalesEscalados: Resumen["totales"] = {
-    DOP: { ingresos: "0.0000", gastos: "0.0000" },
-    USD: { ingresos: "0.0000", gastos: "0.0000" },
-  };
-  const acumulados: Record<Moneda, { ingresos: bigint; gastos: bigint }> = {
-    DOP: { ingresos: 0n, gastos: 0n },
-    USD: { ingresos: 0n, gastos: 0n },
-  };
-
-  for (const movimiento of movimientos) {
-    acumulados[movimiento.moneda][movimiento.tipo === "ingreso" ? "ingresos" : "gastos"] += aDiezMiles(movimiento.monto);
-  }
-  for (const moneda of ["DOP", "USD"] as const) {
-    totalesEscalados[moneda] = {
-      ingresos: desdeDiezMiles(acumulados[moneda].ingresos),
-      gastos: desdeDiezMiles(acumulados[moneda].gastos),
-    };
-  }
 
   return {
     cuentas: cuentas.filter((cuenta) => cuenta.estado === "activa"),
-    recientes: recientes.elementos,
+    confirmadas,
+    porRevisar: pendientes.total,
+    categorias,
     periodo: { desde, hasta },
-    totales: totalesEscalados,
   };
 }
 

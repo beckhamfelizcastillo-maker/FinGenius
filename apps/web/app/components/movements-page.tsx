@@ -1,382 +1,429 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowDownLeft,
-  ArrowRight,
-  ArrowUpRight,
-  CircleAlert,
-  CircleCheck,
-  Clock3,
-  Eye,
-  FileClock,
-  Pencil,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
+import { CircleAlert, CircleCheck, FileClock, Info, Plus, Search } from "lucide-react";
+import { PestanasMovimientos } from "@/app/components/finance-shell";
+import { Field } from "@/app/components/form-controls";
 import { MovementForm } from "@/app/components/movement-form";
 import {
-  anularTransaccion,
-  cargarCatalogos,
-  confirmarTransaccion,
-  consultarDetalle,
-  consultarHistorial,
-  ErrorApi,
-  formatearDinero,
-  formatearFecha,
-  hoyEnSantoDomingo,
-  listarTransacciones,
-  mensajeErrorApi,
-  nombreMovimiento,
+  anularTransaccion, cargarCatalogos, confirmarTransaccion, consultarDetalle, consultarHistorial,
+  ErrorApi, formatearDinero, formatearFecha, hoyEnSantoDomingo, listarTransacciones, mensajeErrorApi,
+  negarDinero, nombreMovimiento, sumarDinero,
 } from "@/app/lib/finanzas-api";
-import type {
-  CambioTransaccion,
-  Categoria,
-  Cuenta,
-  EstadoMovimiento,
-  Etiqueta,
-  FiltrosTransaccion,
-  PaginaTransacciones,
-  Transaccion,
-  TipoMovimiento,
-} from "@/app/lib/finanzas-api";
+import type { CambioTransaccion, EstadoMovimiento, FiltrosTransaccion, PaginaTransacciones, Transaccion } from "@/app/lib/finanzas-api";
+import "@/app/movimientos.css";
 
-const tamanoPagina = 25;
-
-const nombresAccionHistorial: Record<string, string> = {
-  crear: "Movimiento creado",
-  editar: "Movimiento editado",
-  confirmar: "Movimiento confirmado",
-  anular: "Movimiento anulado",
-  reasignar: "Categoría reasignada",
+const tamano = 25;
+const zona = "America/Santo_Domingo";
+const fechaDia = new Intl.DateTimeFormat("es-DO", { weekday: "long", day: "numeric", month: "long", timeZone: zona });
+const fechaHistorial = new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeStyle: "short", timeZone: zona });
+const nombresEstado = { confirmada: "Confirmada", por_revisar: "Por revisar", anulada: "Anulada" };
+const nombresAccion: Record<string, string> = {
+  crear: "Movimiento creado", editar: "Movimiento editado", confirmar: "Movimiento confirmado",
+  anular: "Movimiento anulado", reasignar: "Categoría reasignada",
 };
 
-function nombreEstado(estado: EstadoMovimiento) {
-  if (estado === "por_revisar") return "Por revisar";
-  if (estado === "anulada") return "Anulado";
-  return "Confirmado";
-}
+type Filtros = Omit<FiltrosTransaccion, "pagina" | "tamano">;
+type Catalogos = Awaited<ReturnType<typeof cargarCatalogos>>;
+type Aviso = { mensaje: string; exito?: boolean };
+type Solicitud = { filtros: Filtros; pagina: number; ampliar?: boolean };
 
 function EtiquetaEstado({ estado }: { estado: EstadoMovimiento }) {
-  return <span className={`state-badge ${estado}`}><span aria-hidden="true" />{nombreEstado(estado)}</span>;
+  return <span className={`state-badge ${estado}`}>{nombresEstado[estado]}</span>;
 }
 
-function MensajeApi({ mensaje, exito = false }: { mensaje: string; exito?: boolean }) {
-  return <div className={`inline-notice${exito ? " notice-success" : " notice-error"}`} role={exito ? "status" : "alert"}>
+function MensajeApi({ mensaje, exito }: Aviso) {
+  return <div className={`inline-notice ${exito ? "notice-success" : "notice-error"}`} role={exito ? "status" : "alert"}>
     {exito ? <CircleCheck aria-hidden="true" size={18} /> : <CircleAlert aria-hidden="true" size={18} />}{mensaje}
   </div>;
 }
 
-export function MovementsPage({ abrirFormularioInicial = false }: { abrirFormularioInicial?: boolean }) {
-  const router = useRouter();
-  const [cuentas, setCuentas] = useState<Cuenta[]>([]);
-  const [categorias, setCategorias] = useState<Categoria[]>([]);
-  const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([]);
-  const [catalogosCargados, setCatalogosCargados] = useState(false);
-  const [catalogoError, setCatalogoError] = useState("");
-  const [pagina, setPagina] = useState<PaginaTransacciones | null>(null);
-  const [paginaActual, setPaginaActual] = useState(1);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState("");
-  const [busqueda, setBusqueda] = useState("");
-  const [desde, setDesde] = useState("");
-  const [hasta, setHasta] = useState("");
-  const [tipo, setTipo] = useState<"" | TipoMovimiento>("");
-  const [estado, setEstado] = useState<"" | EstadoMovimiento | "todos">("");
-  const [cuentaId, setCuentaId] = useState("");
-  const [categoriaFiltro, setCategoriaFiltro] = useState("");
-  const [etiquetaFiltro, setEtiquetaFiltro] = useState("");
-  const [filtros, setFiltros] = useState<FiltrosTransaccion>({ pagina: 1, tamano: tamanoPagina });
-  const [modoFormulario, setModoFormulario] = useState<"nuevo" | Transaccion | null>(() => abrirFormularioInicial ? "nuevo" : null);
-  const [detalleId, setDetalleId] = useState("");
-  const [detalle, setDetalle] = useState<Transaccion | null>(null);
-  const [historial, setHistorial] = useState<CambioTransaccion[]>([]);
-  const [detalleCargando, setDetalleCargando] = useState(false);
-  const [anularId, setAnularId] = useState("");
-  const [motivo, setMotivo] = useState("");
-  const [guardandoAnulacion, setGuardandoAnulacion] = useState(false);
-  const [aviso, setAviso] = useState("");
-  const [avisoExito, setAvisoExito] = useState(false);
+const montoMovimiento = ({ tipo, monto, moneda }: Transaccion) =>
+  `${tipo === "ingreso" ? "+" : "−"}${formatearDinero(monto, moneda)}`;
+const origen = (movimiento: Transaccion) => movimiento.origen === "manual" ? "Manual" : movimiento.origen;
+const tituloDia = (fecha: string) => fechaDia.format(new Date(`${fecha}T12:00:00-04:00`)).replace(",", "");
+const tieneFiltros = (filtros: Filtros) => Object.values(filtros).some(Boolean);
 
-  useEffect(() => {
-    const control = new AbortController();
-    cargarCatalogos(control.signal)
-      .then(([cuentasApi, categoriasApi, etiquetasApi]) => {
-        setCuentas(cuentasApi);
-        setCategorias(categoriasApi);
-        setEtiquetas(etiquetasApi);
-      })
-      .catch((fallo: unknown) => {
-        if (fallo instanceof Error && fallo.name === "AbortError") return;
-        if (fallo instanceof ErrorApi && fallo.status === 401) {
-          router.replace("/iniciar-sesion?retorno=/movimientos");
-          return;
-        }
-        setCatalogoError(mensajeErrorApi(fallo, "No se pudieron cargar las cuentas y categorías."));
-      })
-      .finally(() => {
-        if (!control.signal.aborted) setCatalogosCargados(true);
-      });
-    return () => control.abort();
+function nombreCategoria(id: string | null, categorias: Catalogos[1]) {
+  if (!id) return "Sin categoría";
+  const categoria = categorias.find((elemento) => elemento.id === id);
+  if (!categoria) return "Categoría guardada";
+  const padre = categorias.find((elemento) => elemento.id === categoria.categoriaPadreId);
+  return padre ? `${padre.nombre} / ${categoria.nombre}` : categoria.nombre;
+}
+
+function FiltrosMovimientos({ filtros, catalogos, aplicar }: { filtros: Filtros; catalogos: Catalogos; aplicar: (filtros: Filtros) => void }) {
+  const [busqueda, setBusqueda] = useState(filtros.buscar ?? "");
+  const [cuentas, categorias, etiquetas] = catalogos;
+  const hoy = hoyEnSantoDomingo();
+
+  function cambiar<K extends keyof Filtros>(clave: K, valor: Filtros[K]) {
+    aplicar({ ...filtros, [clave]: valor || undefined });
+  }
+
+  function limpiar() {
+    setBusqueda("");
+    aplicar({});
+  }
+
+  return (
+    <form aria-label="Filtros de movimientos" className="mov-filtros" onSubmit={(evento) => {
+      evento.preventDefault();
+      cambiar("buscar", busqueda.trim());
+    }}>
+      <label className="mov-buscar">
+        <Search aria-hidden="true" size={16} />
+        <input aria-label="Descripción o comercio" autoComplete="off" maxLength={255} placeholder="Buscar" type="search" value={busqueda} onChange={(evento) => setBusqueda(evento.target.value)} />
+      </label>
+      <select aria-label="Cuenta" className="text-input" value={filtros.cuentaId ?? ""} onChange={(evento) => cambiar("cuentaId", evento.target.value)}>
+        <option value="">Cuenta: todas</option>{cuentas.map(({ id, datos }) => <option key={id} value={id}>{datos.nombre} · {datos.moneda}</option>)}
+      </select>
+      <select aria-label="Categoría" className="text-input" value={filtros.categoriaId ?? ""} onChange={(evento) => cambiar("categoriaId", evento.target.value)}>
+        <option value="">Categoría: todas</option>{categorias.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
+      </select>
+      <select aria-label="Estado" className="text-input" value={filtros.estado ?? ""} onChange={(evento) => cambiar("estado", evento.target.value as Filtros["estado"])}>
+        <option value="">Estado: activos</option><option value="confirmada">Confirmadas</option><option value="por_revisar">Por revisar</option><option value="anulada">Anuladas</option><option value="todos">Todos los estados</option>
+      </select>
+      <details className="mov-filtros-extra">
+        <summary>Más filtros</summary>
+        <div className="mov-filtros-campos">
+          <Field id="filtro-desde" label="Desde"><input className="text-input" id="filtro-desde" max={filtros.hasta || hoy} type="date" value={filtros.desde ?? ""} onChange={(evento) => {
+            if (evento.target.validity.valid) cambiar("desde", evento.target.value);
+          }} /></Field>
+          <Field id="filtro-hasta" label="Hasta"><input className="text-input" id="filtro-hasta" max={hoy} min={filtros.desde} type="date" value={filtros.hasta ?? ""} onChange={(evento) => {
+            if (evento.target.validity.valid) cambiar("hasta", evento.target.value);
+          }} /></Field>
+          <Field id="filtro-tipo" label="Tipo"><select className="text-input" id="filtro-tipo" value={filtros.tipo ?? ""} onChange={(evento) => cambiar("tipo", evento.target.value as Filtros["tipo"])}>
+            <option value="">Ingresos y gastos</option><option value="ingreso">Ingresos</option><option value="gasto">Gastos</option>
+          </select></Field>
+          <Field id="filtro-etiqueta" label="Etiqueta"><select className="text-input" id="filtro-etiqueta" value={filtros.etiquetaId ?? ""} onChange={(evento) => cambiar("etiquetaId", evento.target.value)}>
+            <option value="">Todas las etiquetas</option>{etiquetas.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
+          </select></Field>
+        </div>
+      </details>
+      {tieneFiltros(filtros) && <button className="mov-enlace" type="button" onClick={limpiar}>Limpiar</button>}
+      <button hidden type="submit">Buscar</button>
+    </form>
+  );
+}
+
+function duplicado(movimiento: Transaccion, elementos: Transaccion[]) {
+  const original = elementos.find(({ id }) => id === movimiento.duplicadoDeId);
+  return `Posible duplicado${original ? ` de ${nombreMovimiento(original)}` : ""}`;
+}
+
+function netoDia(movimientos: Transaccion[], completo: boolean) {
+  const { moneda } = movimientos[0];
+  if (!completo || movimientos.some((movimiento) => movimiento.moneda !== moneda)) return "";
+  const neto = movimientos.reduce((total, movimiento) => movimiento.estado === "anulada" ? total :
+    sumarDinero(total, movimiento.tipo === "ingreso" ? movimiento.monto : negarDinero(movimiento.monto)), "0");
+  return neto.startsWith("-") ? `−${formatearDinero(negarDinero(neto), moneda)}` :
+    `${/[1-9]/.test(neto) ? "+" : ""}${formatearDinero(neto, moneda)}`;
+}
+
+function TablaMovimientos({ pagina, categorias, seleccionado, seleccionar }: {
+  pagina: PaginaTransacciones; categorias: Catalogos[1]; seleccionado?: string; seleccionar: (id: string) => void;
+}) {
+  const hoy = hoyEnSantoDomingo();
+  const dias = new Map<string, Transaccion[]>();
+  for (const movimiento of pagina.elementos) {
+    const dia = dias.get(movimiento.fecha) ?? [];
+    dia.push(movimiento);
+    dias.set(movimiento.fecha, dia);
+  }
+  const ultimo = pagina.elementos.at(-1)?.fecha;
+  return (
+    <div aria-label="Tabla de movimientos" className="mov-tabla-scroll" role="region" tabIndex={0}>
+      <table className="mov-tabla">
+        <caption className="visually-hidden">Movimientos, estado, cuenta e importe</caption>
+        <thead><tr>{["Descripción", "Categoría", "Cuenta", "Estado", "Monto"].map((titulo) => <th key={titulo} scope="col">{titulo}</th>)}</tr></thead>
+        {[...dias].map(([fecha, movimientos]) => (
+          <tbody key={fecha}>
+            <tr className="mov-dia"><th colSpan={5} scope="rowgroup"><div>
+              <span>{fecha === hoy ? "Hoy · " : ""}{tituloDia(fecha)}</span>
+              <span>{netoDia(movimientos, fecha !== ultimo || pagina.pagina * pagina.tamano >= pagina.total)}</span>
+            </div></th></tr>
+            {movimientos.map((movimiento) => (
+              <tr className={movimiento.id === seleccionado ? "mov-activo" : undefined} key={movimiento.id}>
+                <td><button aria-pressed={movimiento.id === seleccionado} onClick={() => seleccionar(movimiento.id)} type="button">{nombreMovimiento(movimiento)}</button>
+                  <small>{movimiento.duplicadoDeId ? duplicado(movimiento, pagina.elementos) : origen(movimiento)}</small></td>
+                <td>{nombreCategoria(movimiento.categoriaId, categorias)}</td>
+                <td className="mov-cuenta">{movimiento.cuenta}</td>
+                <td><EtiquetaEstado estado={movimiento.estado} /></td>
+                <td className={`mov-monto ${movimiento.tipo}`}>{montoMovimiento(movimiento)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  );
+}
+
+function Anulacion({ anular, cerrar, guardando }: { anular: (motivo: string) => void; cerrar: () => void; guardando: boolean }) {
+  const [motivo, setMotivo] = useState("");
+  return (
+    <form className="mov-anulacion" onSubmit={(evento) => { evento.preventDefault(); if (motivo.trim()) anular(motivo.trim()); }}>
+      <p><strong>¿Está seguro que desea eliminar el registro?</strong></p>
+      <p>El movimiento quedará anulado, no afectará el saldo y se conservará en el historial.</p>
+      <Field id="motivo-anulacion" label="Motivo de anulación">
+        <textarea autoFocus className="text-input" id="motivo-anulacion" maxLength={500} onChange={(evento) => setMotivo(evento.target.value)} required rows={2} value={motivo} />
+      </Field>
+      <div className="mov-anulacion-acciones">
+        <button className="button button-secondary" type="button" disabled={guardando} onClick={cerrar}>Cancelar</button>
+        <button className="button button-danger" disabled={!motivo.trim() || guardando} type="submit">{guardando ? "Anulando…" : "Anular movimiento"}</button>
+      </div>
+    </form>
+  );
+}
+
+function DetalleMovimiento({ movimiento, catalogos, historial, elementos, ocupado, editar, cambiarEstado }: {
+  movimiento: Transaccion; catalogos: Catalogos; historial?: CambioTransaccion[] | null; elementos: Transaccion[];
+  ocupado: boolean; editar: (boton: HTMLButtonElement) => void; cambiarEstado: (motivo?: string) => Promise<boolean>;
+}) {
+  const [anulando, setAnulando] = useState(false);
+  const botonAnular = useRef<HTMLButtonElement>(null);
+  const [cuentas, categorias, etiquetas] = catalogos;
+  const nombresEtiquetas = movimiento.etiquetaIds.flatMap((id) => {
+    const etiqueta = etiquetas.find((elemento) => elemento.id === id);
+    return etiqueta ? [`#${etiqueta.nombre}`] : [];
+  });
+  const cuentaActiva = cuentas.some((cuenta) => cuenta.id === movimiento.cuentaId && cuenta.estado === "activa");
+  return (
+    <>
+      <div className="mov-detalle-barra">
+        <EtiquetaEstado estado={movimiento.estado} />
+        {movimiento.estado !== "anulada" && cuentaActiva && <button className="mov-enlace" disabled={ocupado} type="button" onClick={(evento) => editar(evento.currentTarget)}>Editar</button>}
+      </div>
+      <h2>{nombreMovimiento(movimiento)}</h2>
+      <p className={`panel-amount mov-monto ${movimiento.tipo}`}>{montoMovimiento(movimiento)}</p>
+      <time dateTime={movimiento.fecha}>{formatearFecha(movimiento.fecha)}</time>
+      <dl className="mov-detalle-datos">
+        <div><dt>Cuenta</dt><dd>{movimiento.cuenta}</dd></div>
+        <div><dt>Categoría</dt><dd>{nombreCategoria(movimiento.categoriaId, categorias)}</dd></div>
+        {movimiento.origen && <div><dt>Origen</dt><dd>{origen(movimiento)}</dd></div>}
+        {nombresEtiquetas.length > 0 && <div><dt>Etiquetas</dt><dd>{nombresEtiquetas.join(" ")}</dd></div>}
+        {movimiento.partes.length > 0 && <div><dt>Partes</dt><dd><ul>{movimiento.partes.map((parte, indice) => (
+          <li key={`${parte.categoriaId}-${indice}`}>{nombreCategoria(parte.categoriaId, categorias)} · {formatearDinero(parte.monto, movimiento.moneda)}</li>
+        ))}</ul></dd></div>}
+        {movimiento.motivoAnulacion && <div><dt>Motivo de anulación</dt><dd>{movimiento.motivoAnulacion}</dd></div>}
+      </dl>
+      {movimiento.duplicadoDeId && <p className="sand-note"><CircleAlert aria-hidden="true" size={16} />{duplicado(movimiento, elementos)}</p>}
+      <h3 className="panel-label">Historial de cambios</h3>
+      {historial === undefined ? <p className="panel-lead" aria-live="polite">Cargando historial…</p> :
+        historial === null ? <p className="panel-lead">El historial no está disponible.</p> :
+        historial.length ? <ol className="mov-historial">{historial.map((cambio, indice) => (
+          <li key={`${cambio.fecha}-${cambio.accion}-${indice}`}>
+            <strong>{nombresAccion[cambio.accion] ?? cambio.accion}</strong>
+            <time dateTime={cambio.fecha}>{fechaHistorial.format(new Date(cambio.fecha))}</time>
+          </li>
+        ))}</ol> : <p className="panel-lead">No hay cambios registrados.</p>}
+      <div className="mov-detalle-acciones">
+        {movimiento.estado === "por_revisar" && <button className="button button-primary" disabled={ocupado || anulando} onClick={() => void cambiarEstado()} type="button">Confirmar movimiento</button>}
+        {movimiento.estado !== "anulada" && <>
+          <button className="button button-secondary" disabled={ocupado} hidden={anulando} onClick={() => setAnulando(true)} ref={botonAnular} type="button">Anular</button>
+          {anulando && <Anulacion guardando={ocupado} cerrar={() => {
+            setAnulando(false);
+            requestAnimationFrame(() => botonAnular.current?.focus());
+          }} anular={(motivo) => { void cambiarEstado(motivo).then((anulado) => { if (anulado) setAnulando(false); }); }} />}
+        </>}
+      </div>
+      <p className="sand-note"><Info aria-hidden="true" size={16} />Los movimientos no se borran: al anularlo queda en el historial y deja de contar.</p>
+    </>
+  );
+}
+
+export function MovementsPage({ abrirFormularioInicial = false, filtrosIniciales = {} }: {
+  abrirFormularioInicial?: boolean; filtrosIniciales?: Filtros;
+}) {
+  const router = useRouter();
+  const [catalogos, setCatalogos] = useState<Catalogos>([[], [], []]);
+  const [catalogosListos, setCatalogosListos] = useState(false);
+  const [catalogoError, setCatalogoError] = useState("");
+  const [revisionCatalogos, setRevisionCatalogos] = useState(0);
+  const [solicitud, setSolicitud] = useState<Solicitud>({ filtros: filtrosIniciales, pagina: 1 });
+  const [pagina, setPagina] = useState<PaginaTransacciones>();
+  const [error, setError] = useState("");
+  const [cargando, setCargando] = useState(true);
+  const [modoFormulario, setModoFormulario] = useState<"nuevo" | Transaccion | null>(abrirFormularioInicial ? "nuevo" : null);
+  const [seleccionado, setSeleccionado] = useState("");
+  const [detalle, setDetalle] = useState<{ id: string; revision: number; movimiento?: Transaccion; historial: CambioTransaccion[] | null }>();
+  const [revisionDetalle, setRevisionDetalle] = useState(0);
+  const [aviso, setAviso] = useState<Aviso>();
+  const [ocupado, setOcupado] = useState(false);
+  const panelDetalle = useRef<HTMLElement>(null);
+  const botonNuevo = useRef<HTMLButtonElement>(null);
+  const elementos = pagina?.elementos ?? [];
+  const fila = elementos.find(({ id }) => id === seleccionado) ?? elementos[0];
+  const id = fila?.id;
+  const detalleActual = detalle?.id === id && detalle?.revision === revisionDetalle ? detalle : undefined;
+  const movimiento = detalleActual?.movimiento ?? fila;
+
+  const sesionVencida = useCallback((fallo: unknown) => {
+    if (!(fallo instanceof ErrorApi) || fallo.status !== 401) return false;
+    router.replace("/iniciar-sesion?retorno=/movimientos");
+    return true;
   }, [router]);
 
   useEffect(() => {
     const control = new AbortController();
-    listarTransacciones({ ...filtros, pagina: paginaActual, tamano: tamanoPagina }, control.signal)
-      .then(setPagina)
-      .catch((fallo: unknown) => {
-        if (fallo instanceof Error && fallo.name === "AbortError") return;
-        if (fallo instanceof ErrorApi && fallo.status === 401) {
-          router.replace("/iniciar-sesion?retorno=/movimientos");
-          return;
+    cargarCatalogos(control.signal).then((datos) => {
+      if (control.signal.aborted) return;
+      setCatalogos(datos);
+      setCatalogoError("");
+    }).catch((fallo: unknown) => {
+      if (!control.signal.aborted && !sesionVencida(fallo)) {
+        setCatalogoError(mensajeErrorApi(fallo, "No se pudieron cargar las cuentas y categorías."));
+      }
+    }).finally(() => { if (!control.signal.aborted) setCatalogosListos(true); });
+    return () => control.abort();
+  }, [revisionCatalogos, sesionVencida]);
+
+  useEffect(() => {
+    const control = new AbortController();
+    async function listar() {
+      const consultar = (pagina: number) => listarTransacciones({ ...solicitud.filtros, pagina, tamano }, control.signal);
+      if (solicitud.ampliar) return consultar(solicitud.pagina);
+
+      const primera = await consultar(1);
+      const ultima = Math.min(solicitud.pagina, Math.ceil(primera.total / primera.tamano));
+      const restantes = await Promise.all(Array.from({ length: Math.max(0, ultima - 1) }, (_, indice) => consultar(indice + 2)));
+      return { ...(restantes.at(-1) ?? primera), elementos: [primera, ...restantes].flatMap((resultado) => resultado.elementos) };
+    }
+    listar().then((resultado) => {
+      if (control.signal.aborted) return;
+      setPagina((anterior) => {
+        if (!solicitud.ampliar || !anterior) return resultado;
+        const ids = new Set(anterior.elementos.map((elemento) => elemento.id));
+        return { ...resultado, elementos: [...anterior.elementos, ...resultado.elementos.filter((elemento) => !ids.has(elemento.id))] };
+      });
+    }).catch((fallo: unknown) => {
+      if (!control.signal.aborted && !sesionVencida(fallo)) setError(mensajeErrorApi(fallo, "No se pudo cargar la lista de movimientos."));
+    }).finally(() => { if (!control.signal.aborted) setCargando(false); });
+    return () => control.abort();
+  }, [solicitud, sesionVencida]);
+
+  useEffect(() => {
+    if (!id) return;
+    const control = new AbortController();
+    Promise.all([consultarDetalle(id, control.signal), consultarHistorial(id, control.signal)])
+      .then(([movimiento, historial]) => {
+        if (!control.signal.aborted) setDetalle({ id, revision: revisionDetalle, movimiento, historial });
+      }).catch((fallo: unknown) => {
+        if (!control.signal.aborted && !sesionVencida(fallo)) {
+          setDetalle({ id, revision: revisionDetalle, historial: null });
+          setAviso({ mensaje: mensajeErrorApi(fallo, "No se pudo cargar el historial.") });
+          if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
+            setRevisionCatalogos((revision) => revision + 1);
+            setError("");
+            setCargando(true);
+            setSolicitud((actual) => ({ filtros: actual.filtros, pagina: actual.pagina }));
+          }
         }
-        setError(mensajeErrorApi(fallo, "No se pudo cargar la lista de movimientos."));
-      })
-      .finally(() => {
-        if (!control.signal.aborted) setCargando(false);
       });
     return () => control.abort();
-  }, [filtros, paginaActual, router]);
+  }, [id, revisionDetalle, sesionVencida]);
 
-  const recargar = useCallback(async (incluirCatalogos = false) => {
-    setCargando(true);
-    try {
-      const nuevaPagina = await listarTransacciones({ ...filtros, pagina: paginaActual, tamano: tamanoPagina });
-      setPagina(nuevaPagina);
-      setError("");
-      if (incluirCatalogos) {
-        const [cuentasApi, categoriasApi, etiquetasApi] = await cargarCatalogos();
-        setCuentas(cuentasApi);
-        setCategorias(categoriasApi);
-        setEtiquetas(etiquetasApi);
-        setCatalogoError("");
-      }
-    } catch (fallo) {
-      if (fallo instanceof ErrorApi && fallo.status === 401) {
-        router.replace("/iniciar-sesion?retorno=/movimientos");
-        return;
-      }
-      setError(mensajeErrorApi(fallo, "No se pudo actualizar la lista."));
-    } finally {
-      setCargando(false);
-    }
-  }, [filtros, paginaActual, router]);
-
-  const cuentasActivas = useMemo(() => cuentas.filter((cuenta) => cuenta.estado === "activa"), [cuentas]);
-  const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamano)) : 1;
-  const hayFiltrosActivos = Boolean(
-    filtros.buscar || filtros.desde || filtros.hasta || filtros.tipo
-    || filtros.estado || filtros.cuentaId || filtros.categoriaId || filtros.etiquetaId,
-  );
-
-  function aplicarFiltros(evento: React.FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    setCargando(true);
+  function pedir(nueva: Solicitud) {
     setError("");
-    const nuevos: FiltrosTransaccion = { pagina: 1, tamano: tamanoPagina };
-    if (busqueda.trim()) nuevos.buscar = busqueda.trim();
-    if (desde) nuevos.desde = desde;
-    if (hasta) nuevos.hasta = hasta;
-    if (tipo) nuevos.tipo = tipo;
-    if (estado) nuevos.estado = estado;
-    if (cuentaId) nuevos.cuentaId = cuentaId;
-    if (categoriaFiltro) nuevos.categoriaId = categoriaFiltro;
-    if (etiquetaFiltro) nuevos.etiquetaId = etiquetaFiltro;
-    setPaginaActual(1);
-    setFiltros(nuevos);
-    setAviso("");
+    setCargando(true);
+    setSolicitud(nueva);
+  }
+
+  function recargar(incluirCatalogos = false) {
+    setError("");
+    setCargando(true);
+    setSolicitud((actual) => ({ filtros: actual.filtros, pagina: actual.pagina }));
+    setRevisionDetalle((revision) => revision + 1);
+    if (incluirCatalogos) setRevisionCatalogos((revision) => revision + 1);
+  }
+
+  function aplicar(filtros: Filtros) {
+    setSeleccionado("");
+    setPagina(undefined);
+    setAviso(undefined);
+    pedir({ filtros, pagina: 1 });
+  }
+
+  function abrir(modo: "nuevo" | Transaccion, boton: HTMLButtonElement) {
+    boton.focus();
+    setAviso(undefined);
+    setModoFormulario(modo);
   }
 
   function movimientoGuardado(transaccion: Transaccion) {
     setModoFormulario(null);
-    setAvisoExito(true);
-    setAviso(transaccion.duplicadoDeId
+    setSeleccionado(transaccion.id);
+    setAviso({ exito: true, mensaje: transaccion.duplicadoDeId
       ? "El movimiento se guardó. Se parece a otro del mismo monto; si es un duplicado, anúlalo."
-      : "El movimiento se guardó y el saldo de la cuenta fue actualizado.");
-    setCargando(true);
-    setPaginaActual(1);
-    setFiltros((actuales) => ({ ...actuales, pagina: 1 }));
+      : "El movimiento se guardó y el saldo de la cuenta fue actualizado." });
+    recargar();
   }
 
-  async function abrirDetalle(id: string) {
-    setDetalleId(id);
-    setDetalle(null);
-    setHistorial([]);
-    setDetalleCargando(true);
+  async function cambiarEstado(movimiento: Transaccion, motivo?: string) {
+    setOcupado(true);
     try {
-      const [transaccion, cambios] = await Promise.all([consultarDetalle(id), consultarHistorial(id)]);
-      setDetalle(transaccion);
-      setHistorial(cambios);
+      if (motivo) await anularTransaccion(movimiento.id, motivo);
+      else await confirmarTransaccion(movimiento.id);
+      setAviso({ exito: true, mensaje: motivo
+        ? "El movimiento fue anulado. Se conserva en el historial y ya no afecta el saldo."
+        : "El movimiento quedó confirmado y se incluyó en el saldo de la cuenta." });
+      recargar();
+      return true;
     } catch (fallo) {
-      if (fallo instanceof ErrorApi && fallo.status === 401) {
-        router.replace("/iniciar-sesion?retorno=/movimientos");
-        return;
+      if (!sesionVencida(fallo)) {
+        setAviso({ mensaje: mensajeErrorApi(fallo, motivo ? "No se pudo anular el movimiento." : "No se pudo confirmar el movimiento.") });
+        if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) recargar(true);
       }
-      setAviso(mensajeErrorApi(fallo, "No se pudo cargar el historial."));
-      setAvisoExito(false);
-      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
-        setDetalleId("");
-        await recargar(true);
-      }
+      return false;
     } finally {
-      setDetalleCargando(false);
+      setOcupado(false);
     }
-  }
-
-  async function confirmarPendiente(transaccion: Transaccion) {
-    try {
-      await confirmarTransaccion(transaccion.id);
-      setAviso("El movimiento quedó confirmado y se incluyó en el saldo de la cuenta.");
-      setAvisoExito(true);
-      setAnularId("");
-      await recargar();
-    } catch (fallo) {
-      if (fallo instanceof ErrorApi && fallo.status === 401) {
-        router.replace("/iniciar-sesion?retorno=/movimientos");
-        return;
-      }
-      setAviso(mensajeErrorApi(fallo, "No se pudo confirmar el movimiento."));
-      setAvisoExito(false);
-      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
-        await recargar(true);
-      }
-    }
-  }
-
-  async function anular(evento: React.FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    if (!anularId || !motivo.trim()) return;
-    setGuardandoAnulacion(true);
-    try {
-      await anularTransaccion(anularId, motivo.trim());
-      setAviso("El movimiento fue anulado. Se conserva en el historial y ya no afecta el saldo.");
-      setAvisoExito(true);
-      setAnularId("");
-      setMotivo("");
-      await recargar();
-    } catch (fallo) {
-      if (fallo instanceof ErrorApi && fallo.status === 401) {
-        router.replace("/iniciar-sesion?retorno=/movimientos");
-        return;
-      }
-      setAviso(mensajeErrorApi(fallo, "No se pudo anular el movimiento."));
-      setAvisoExito(false);
-      if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
-        setAnularId("");
-        setMotivo("");
-        await recargar(true);
-      }
-    } finally {
-      setGuardandoAnulacion(false);
-    }
-  }
-
-  if (!catalogosCargados) {
-    return <section aria-busy="true" className="dashboard-loading"><span aria-hidden="true" className="loading-mark" /><p>Cargando movimientos y cuentas…</p></section>;
   }
 
   return (
-    <div className="movements-page">
-      <header className="finance-page-heading movements-heading">
-        <div><p className="eyebrow">INGRESOS Y GASTOS</p><h1>Tus movimientos.</h1><p className="page-lead">Registra y revisa cada movimiento de tus cuentas.</p></div>
-        <button className="button button-primary" onClick={() => { setModoFormulario("nuevo"); setAviso(""); }} type="button"><Plus aria-hidden="true" size={18} />Nuevo movimiento</button>
+    <div className="mov-page">
+      <header className="finance-page-heading">
+        <div><h1>Movimientos</h1><p className="page-lead">Todo lo que entra y sale de tus cuentas.</p></div>
+        <div className="finance-actions"><button className="button button-primary" onClick={(evento) => abrir("nuevo", evento.currentTarget)} ref={botonNuevo} type="button"><Plus aria-hidden="true" size={16} />Nueva transacción</button></div>
       </header>
-
-      {aviso ? <MensajeApi exito={avisoExito} mensaje={aviso} /> : null}
-      {catalogoError ? <MensajeApi mensaje={catalogoError} /> : null}
-
-      {modoFormulario ? (
-        <MovementForm
-          catalogoError={catalogoError}
-          categorias={categorias}
-          cuentas={cuentasActivas}
-          etiquetas={etiquetas}
-          key={modoFormulario === "nuevo" ? "nuevo" : modoFormulario.id}
-          movimiento={modoFormulario === "nuevo" ? undefined : modoFormulario}
-          onClose={() => setModoFormulario(null)}
-          onRefresh={() => recargar(true)}
-          onSaved={movimientoGuardado}
-        />
-      ) : null}
-
-      {detalleId ? (
-        <section aria-labelledby="history-title" className="history-panel">
-          <div className="history-panel-head"><div><p className="eyebrow">TRAZABILIDAD</p><h2 id="history-title">Detalle e historial</h2></div><button aria-label="Cerrar detalle" className="icon-button" onClick={() => { setDetalleId(""); setDetalle(null); }} type="button"><X aria-hidden="true" size={19} /></button></div>
-          {detalleCargando ? <p aria-live="polite">Cargando historial…</p> : detalle ? (
-            <>
-              <div className="history-summary"><strong>{nombreMovimiento(detalle)}</strong><span>{formatearFecha(detalle.fecha)} · {formatearDinero(detalle.monto, detalle.moneda)}</span><EtiquetaEstado estado={detalle.estado} /></div>
-              {historial.length ? <ol className="history-list">{historial.map((cambio, indice) => <li key={`${cambio.fecha}-${cambio.accion}-${indice}`}><span aria-hidden="true" className="history-timeline-dot" /><div><strong>{nombresAccionHistorial[cambio.accion] ?? cambio.accion}</strong><time dateTime={cambio.fecha}>{new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santo_Domingo" }).format(new Date(cambio.fecha))}</time></div></li>)}</ol> : <p className="field-hint">No hay cambios registrados.</p>}
-            </>
-          ) : <p className="field-hint">El registro ya no está disponible.</p>}
-        </section>
-      ) : null}
-
-      <form aria-label="Filtros de movimientos" className="filter-panel" onSubmit={aplicarFiltros}>
-        <div className="filter-heading"><div><p className="eyebrow">BUSCAR Y FILTRAR</p><h2>Encuentra un movimiento</h2></div><button className="button button-secondary filter-submit" type="submit"><Search aria-hidden="true" size={17} />Aplicar filtros</button></div>
-        <div className="filter-grid">
-          <div className="form-field filter-search"><label htmlFor="buscar">Descripción o comercio</label><input autoComplete="off" className="text-input" id="buscar" onChange={(evento) => setBusqueda(evento.target.value)} placeholder="Ej. supermercado" value={busqueda} /></div>
-          <div className="form-field"><label htmlFor="desde">Desde</label><input className="text-input" id="desde" max={hasta || hoyEnSantoDomingo()} onChange={(evento) => setDesde(evento.target.value)} type="date" value={desde} /></div>
-          <div className="form-field"><label htmlFor="hasta">Hasta</label><input className="text-input" id="hasta" max={hoyEnSantoDomingo()} min={desde || undefined} onChange={(evento) => setHasta(evento.target.value)} type="date" value={hasta} /></div>
-          <div className="form-field"><label htmlFor="tipo">Tipo</label><select className="text-input" id="tipo" onChange={(evento) => setTipo(evento.target.value as "" | TipoMovimiento)} value={tipo}><option value="">Ingresos y gastos</option><option value="ingreso">Ingresos</option><option value="gasto">Gastos</option></select></div>
-          <div className="form-field"><label htmlFor="estado">Estado</label><select className="text-input" id="estado" onChange={(evento) => setEstado(evento.target.value as "" | EstadoMovimiento | "todos")} value={estado}><option value="">Activos (excluye anulados)</option><option value="confirmada">Confirmados</option><option value="por_revisar">Por revisar</option><option value="anulada">Anulados</option><option value="todos">Todos los estados</option></select></div>
-          <div className="form-field"><label htmlFor="filtro-cuenta">Cuenta</label><select className="text-input" id="filtro-cuenta" onChange={(evento) => setCuentaId(evento.target.value)} value={cuentaId}><option value="">Todas las cuentas</option>{cuentas.map((cuenta) => <option key={cuenta.id} value={cuenta.id}>{cuenta.datos.nombre} · {cuenta.datos.moneda}</option>)}</select></div>
-          <div className="form-field"><label htmlFor="filtro-categoria">Categoría</label><select className="text-input" id="filtro-categoria" onChange={(evento) => setCategoriaFiltro(evento.target.value)} value={categoriaFiltro}><option value="">Todas las categorías</option>{categorias.map((categoria) => <option key={categoria.id} value={categoria.id}>{categoria.nombre}</option>)}</select></div>
-          <div className="form-field"><label htmlFor="filtro-etiqueta">Etiqueta</label><select className="text-input" id="filtro-etiqueta" onChange={(evento) => setEtiquetaFiltro(evento.target.value)} value={etiquetaFiltro}><option value="">Todas las etiquetas</option>{etiquetas.map((etiqueta) => <option key={etiqueta.id} value={etiqueta.id}>{etiqueta.nombre}</option>)}</select></div>
+      <PestanasMovimientos activa="movimientos" />
+      {aviso && <MensajeApi {...aviso} />}
+      {catalogoError && <MensajeApi mensaje={catalogoError} />}
+      <div className={`mov-columnas${movimiento ? " con-detalle" : ""}`}>
+        <div>
+          <FiltrosMovimientos aplicar={aplicar} catalogos={catalogos} filtros={solicitud.filtros} />
+          <section aria-label="Lista de movimientos" className="panel mov-lista" aria-busy={cargando}>
+            {error && <div className="page-error" role="alert"><CircleAlert aria-hidden="true" size={20} /><div><strong>No pudimos cargar los movimientos.</strong><p>{error}</p></div><button className="button button-secondary" onClick={() => pedir({ ...solicitud })} type="button">Volver a intentar</button></div>}
+            {cargando && <div className="table-loading"><span className="loading-mark" aria-hidden="true" /><span>Actualizando la lista…</span></div>}
+            {!cargando && !error && !elementos.length && <div className="empty-state">
+              <span aria-hidden="true" className="empty-icon"><FileClock size={23} /></span>
+              <h2>{tieneFiltros(solicitud.filtros) ? "No hay resultados para estos filtros" : "Aún no hay movimientos"}</h2>
+              <p>{tieneFiltros(solicitud.filtros) ? "Prueba con otro período, cuenta o término de búsqueda." : "Registra un ingreso o un gasto para empezar a ver tu actividad."}</p>
+              {!tieneFiltros(solicitud.filtros) && <button className="button button-secondary" onClick={(evento) => abrir("nuevo", evento.currentTarget)} type="button">Registrar movimiento</button>}
+            </div>}
+            {pagina && elementos.length > 0 && <>
+              <TablaMovimientos pagina={pagina} categorias={catalogos[1]} seleccionado={id} seleccionar={(nuevoId) => {
+                setSeleccionado(nuevoId);
+                if (window.matchMedia("(max-width: 850px)").matches) panelDetalle.current?.focus();
+              }} />
+              <div className="mov-lista-pie"><span aria-live="polite">Mostrando {elementos.length} de {pagina.total} movimientos</span>
+                {pagina.pagina * pagina.tamano < pagina.total && !error && <button className="mov-enlace" disabled={cargando} onClick={() => pedir({ filtros: solicitud.filtros, pagina: pagina.pagina + 1, ampliar: true })} type="button">Cargar más</button>}
+              </div>
+            </>}
+          </section>
         </div>
-      </form>
-
-      <section aria-labelledby="list-title" className="list-section">
-        <div className="list-heading"><div><p className="eyebrow">REGISTRO</p><h2 id="list-title">Todos tus movimientos</h2></div><span className="list-count">{pagina?.total ?? 0} {pagina?.total === 1 ? "resultado" : "resultados"}</span></div>
-
-        {error ? <div className="page-error" role="alert"><CircleAlert aria-hidden="true" size={20} /><div><strong>No pudimos cargar los movimientos.</strong><p>{error}</p></div><button className="button button-secondary" onClick={() => void recargar()} type="button">Volver a intentar</button></div> : null}
-        {cargando ? <div aria-busy="true" className="table-loading"><span className="loading-mark" aria-hidden="true" /><span>Actualizando la lista…</span></div> : null}
-        {!cargando && !error && pagina?.elementos.length === 0 ? (
-          <div className="empty-state list-empty"><span aria-hidden="true" className="empty-icon"><FileClock size={23} /></span><h3>{hayFiltrosActivos ? "No hay resultados para estos filtros" : "Aún no hay movimientos"}</h3><p>{hayFiltrosActivos ? "Prueba con otro período, cuenta o término de búsqueda." : "Registra un ingreso o un gasto para empezar a ver tu actividad."}</p><button className="button button-secondary" onClick={() => { if (!hayFiltrosActivos) { setModoFormulario("nuevo"); return; } setBusqueda(""); setDesde(""); setHasta(""); setTipo(""); setEstado(""); setCuentaId(""); setCategoriaFiltro(""); setEtiquetaFiltro(""); setCargando(true); setFiltros({ pagina: 1, tamano: tamanoPagina }); setPaginaActual(1); }} type="button">{hayFiltrosActivos ? "Limpiar filtros" : "Registrar movimiento"}</button></div>
-        ) : null}
-
-        {!cargando && !error && pagina?.elementos.length ? (
-          <div className="table-scroll">
-            <table className="movement-table full-movement-table">
-              <caption className="visually-hidden">Movimientos, estado, cuenta e importe</caption>
-              <thead><tr><th scope="col">Movimiento</th><th scope="col">Cuenta</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Importe</th><th scope="col"><span className="visually-hidden">Acciones</span></th></tr></thead>
-              <tbody>{pagina.elementos.map((movimiento) => {
-                const cuentaActiva = cuentasActivas.some((cuenta) => cuenta.id === movimiento.cuentaId);
-                const puedeEditar = movimiento.estado !== "anulada" && cuentaActiva;
-                const duplicado = movimiento.duplicadoDeId
-                  ? pagina.elementos.find((elemento) => elemento.id === movimiento.duplicadoDeId)
-                  : undefined;
-                const subtitulo = movimiento.duplicadoDeId
-                  ? `Posible duplicado${duplicado ? ` de ${nombreMovimiento(duplicado)}` : ""}`
-                  : movimiento.categoriaId
-                    ? categorias.find((categoria) => categoria.id === movimiento.categoriaId)?.nombre ?? "Categoría guardada"
-                    : "Sin categoría";
-                return (
-                  <tr key={movimiento.id}>
-                    <td><span aria-hidden="true" className={`movement-mark ${movimiento.tipo}`}>{movimiento.tipo === "ingreso" ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}</span><span><strong>{nombreMovimiento(movimiento)}</strong><small>{subtitulo}</small></span></td>
-                    <td>{movimiento.cuenta}<small>{movimiento.moneda}</small></td>
-                    <td>{formatearFecha(movimiento.fecha)}</td>
-                    <td><EtiquetaEstado estado={movimiento.estado} /></td>
-                    <td className={`amount-cell ${movimiento.tipo}`}>{movimiento.tipo === "ingreso" ? "+" : "−"}{formatearDinero(movimiento.monto, movimiento.moneda)}</td>
-                    <td><div className="row-actions">
-                      {movimiento.estado === "por_revisar" ? <button aria-label={`Confirmar ${nombreMovimiento(movimiento)}`} className="action-button confirm-action" onClick={() => void confirmarPendiente(movimiento)} type="button"><CircleCheck aria-hidden="true" size={16} /><span>Confirmar</span></button> : null}
-                      {puedeEditar ? <button aria-label={`Editar ${nombreMovimiento(movimiento)}`} className="icon-button" onClick={() => setModoFormulario(movimiento)} type="button"><Pencil aria-hidden="true" size={17} /></button> : null}
-                      {movimiento.estado !== "anulada" ? <button aria-label={`Anular ${nombreMovimiento(movimiento)}`} className="icon-button" onClick={() => { setAnularId(movimiento.id); setMotivo(""); }} type="button"><X aria-hidden="true" size={17} /></button> : null}
-                      <button aria-label={`Ver historial de ${nombreMovimiento(movimiento)}`} className="icon-button" onClick={() => void abrirDetalle(movimiento.id)} type="button"><Eye aria-hidden="true" size={17} /></button>
-                    </div>
-                    {anularId === movimiento.id ? <form className="cancel-confirmation" onSubmit={anular}><p><strong>¿Está seguro que desea eliminar el registro?</strong></p><p>El movimiento quedará anulado, no afectará el saldo y se conservará en el historial.</p><label htmlFor={`motivo-${movimiento.id}`}>Motivo de anulación</label><textarea autoFocus id={`motivo-${movimiento.id}`} maxLength={500} onChange={(evento) => setMotivo(evento.target.value)} required rows={2} value={motivo} /><div><button className="button button-quiet" onClick={() => setAnularId("")} type="button">Cancelar</button><button className="button button-danger" disabled={!motivo.trim() || guardandoAnulacion} type="submit">{guardandoAnulacion ? "Anulando…" : "Anular movimiento"}</button></div></form> : null}
-                    </td>
-                  </tr>
-                );
-              })}</tbody>
-            </table>
-          </div>
-        ) : null}
-
-        {pagina && pagina.total > tamanoPagina ? <nav aria-label="Paginación de movimientos" className="pagination"><span>Mostrando {((paginaActual - 1) * pagina.tamano) + 1}–{Math.min(paginaActual * pagina.tamano, pagina.total)} de {pagina.total}</span><div><button aria-label="Página anterior" className="button button-secondary" disabled={paginaActual <= 1 || cargando} onClick={() => { setCargando(true); setError(""); setPaginaActual((actual) => Math.max(1, actual - 1)); }} type="button">Anterior</button><span aria-live="polite">Página {paginaActual} de {totalPaginas}</span><button aria-label="Página siguiente" className="button button-secondary" disabled={paginaActual >= totalPaginas || cargando} onClick={() => { setCargando(true); setError(""); setPaginaActual((actual) => Math.min(totalPaginas, actual + 1)); }} type="button">Siguiente <ArrowRight aria-hidden="true" size={15} /></button></div></nav> : null}
-      </section>
-      <p className="privacy-note"><Clock3 aria-hidden="true" size={15} />Los movimientos confirmados actualizan el saldo. Los registros anulados permanecen en el historial.</p>
+        {movimiento && <section aria-label="Detalle del movimiento" className="panel mov-detalle" ref={panelDetalle} tabIndex={-1}>
+          <DetalleMovimiento key={movimiento.id} movimiento={movimiento} catalogos={catalogos} historial={detalleActual?.historial} elementos={elementos}
+            ocupado={ocupado || cargando} editar={(boton) => abrir(movimiento, boton)} cambiarEstado={(motivo) => cambiarEstado(movimiento, motivo)} />
+        </section>}
+      </div>
+      {modoFormulario && catalogosListos && <MovementForm
+        catalogoError={catalogoError} categorias={catalogos[1]} cuentas={catalogos[0]} etiquetas={catalogos[2]}
+        volverA={botonNuevo} movimiento={modoFormulario === "nuevo" ? undefined : modoFormulario}
+        onClose={() => setModoFormulario(null)} onRefresh={() => recargar(true)} onSaved={movimientoGuardado}
+      />}
     </div>
   );
 }

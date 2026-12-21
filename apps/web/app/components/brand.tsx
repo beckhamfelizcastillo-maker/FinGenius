@@ -1,18 +1,9 @@
 import Link from "next/link";
 
-export function Brand({ href = "/", compact = false }: { href?: string; compact?: boolean }) {
+export function Brand({ href = "/", simbolo = false }: { href?: string; simbolo?: boolean }) {
   return (
-    <Link aria-label="FinGenius, ir al inicio" className={`brand${compact ? " brand-compact" : ""}`} href={href}>
-      <svg aria-hidden="true" className="brand-mark" viewBox="0 0 54 30" fill="none">
-        <path
-          d="M27 15C20.9 7.2 16.2 3.5 11.4 3.5 5.8 3.5 2.5 8.3 2.5 15s3.3 11.5 8.9 11.5c4.8 0 9.5-3.7 15.6-11.5Zm0 0c6.1-7.8 10.8-11.5 15.6-11.5 5.6 0 8.9 4.8 8.9 11.5s-3.3 11.5-8.9 11.5C37.8 26.5 33.1 22.8 27 15Z"
-          stroke="currentColor"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      <span>FinGenius</span>
+    <Link aria-label="FinGenius, ir al inicio" className="brand" href={href}>
+      <span aria-hidden="true" className={simbolo ? "brand-symbol" : "brand-logo"} />
     </Link>
   );
 }

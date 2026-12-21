@@ -1,0 +1,79 @@
+.catalogo-pagina .finance-page-heading { align-items: flex-start; margin-bottom: 24px; }
+.catalogo-pagina .finance-actions { flex-wrap: wrap; margin-top: 6px; }
+.catalogo-pagina > .form-message { margin-bottom: 16px; }
+
+.catalogo-paneles {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0, 2.12fr) minmax(0, 1fr);
+}
+.catalogo-pagina .panel { border-radius: 28px; padding: 24px; }
+.catalogo-paneles .panel-head { margin-bottom: 12px; }
+.catalogo-paneles h3 { font: 600 17px var(--font-heading); margin: 0 0 8px; }
+.catalogo-grupo { border-top: 1px solid #e3ded4; margin-top: 16px; padding-top: 16px; }
+.catalogo-lista { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.catalogo-categoria { min-width: 0; }
+.catalogo-categoria-grid { align-items: center; display: grid; gap: 12px; min-height: 38px; }
+.catalogo-categoria-grid.con-gasto { grid-template-columns: 10px minmax(0, 1.25fr) minmax(0, 1fr) minmax(90px, .6fr); }
+.catalogo-punto { border-radius: 50%; height: 10px; width: 10px; }
+.catalogo-nombres { overflow-wrap: anywhere; }
+.catalogo-nombres strong, .catalogo-etiqueta strong, .catalogo-inactivas strong { font-size: 14px; font-weight: 600; }
+.catalogo-subcategorias, .catalogo-lista small { color: #5b6577; font-size: 12px; }
+.catalogo-subcategorias:empty { display: none; }
+.catalogo-barra { border-radius: 8px; display: block; height: 6px; overflow: hidden; width: 100%; }
+.catalogo-monto { font: 600 15px var(--font-heading); overflow-wrap: anywhere; }
+.catalogo-paneles .row-actions { display: inline-flex; gap: 2px; vertical-align: middle; }
+.catalogo-paneles .row-actions .icon-button {
+  background: transparent;
+  border-color: transparent;
+  color: #5b6577;
+  height: 28px;
+  min-width: 28px;
+  padding: 4px;
+}
+.catalogo-paneles .row-actions .icon-button:hover { background: #e3ded4; color: #0e1b2c; }
+
+.catalogo-etiquetas > li, .catalogo-inactivas > li {
+  background: #f5f3ee;
+  border-radius: 16px;
+  min-width: 0;
+  padding: 5px 14px;
+}
+.catalogo-inactivas { margin-top: 12px; }
+.catalogo-inactivas > li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-block: 8px; }
+.catalogo-etiqueta { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 8px; min-height: 28px; }
+.catalogo-etiqueta strong { flex: 1; overflow-wrap: anywhere; }
+.catalogo-etiqueta .state-badge { border: 0; font-size: 12px; }
+.catalogo-paneles .catalogo-filtro { font-size: 13px; margin-top: 14px; min-height: 36px; padding-inline: 12px; }
+.catalogo-paneles .cancel-confirmation { border: 0; border-radius: 12px; color: #912721; min-width: 0; }
+.catalogo-paneles .cancel-confirmation .form-field { display: grid; justify-content: stretch; }
+.catalogo-paneles .cancel-confirmation :is(p, strong, label, select) { font-size: 12px; }
+
+.catalogo-cajon:modal { border-radius: 28px; display: grid; grid-template-rows: auto 1fr; }
+.catalogo-cajon .movement-form-heading h2 { font-size: 28px; margin-top: 0; }
+.catalogo-cajon .movement-form-heading .icon-button { background: #f5f3ee; border: 0; border-radius: 50%; min-width: 40px; height: 40px; }
+.catalogo-cajon .movement-form { display: flex; flex-direction: column; }
+.catalogo-cajon .movement-form .text-input { font-size: 14px; height: 48px; padding: 0 12px; }
+.catalogo-cajon .movement-form .form-field > label, .catalogo-cajon .movement-form-actions p { font-size: 12px; }
+.catalogo-cajon .movement-form-actions { align-items: stretch; display: grid; gap: 10px; margin-top: auto; }
+.catalogo-cajon .movement-form-actions > div { width: 100%; }
+.catalogo-cajon .movement-form-actions .button { font-size: 14px; min-height: 44px; }
+.catalogo-cajon .movement-form-actions .button-primary { flex: 1; }
+
+@media (max-width: 850px) {
+  .catalogo-paneles { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
+
+@media (max-width: 620px) {
+  .catalogo-cajon:modal { border-radius: 0; }
+  .catalogo-pagina .panel { padding: 20px 16px; }
+}
+
+@media (max-width: 450px) {
+  .catalogo-pagina .finance-actions { gap: 8px; }
+  .catalogo-pagina .finance-actions .button { padding-inline: 12px; }
+  .catalogo-categoria-grid.con-gasto { gap: 6px 8px; grid-template-columns: 10px minmax(0, 1fr) auto; }
+  .catalogo-barra { grid-column: 2 / -1; grid-row: 2; }
+  .catalogo-monto { grid-column: 3; grid-row: 1; }
+  .catalogo-cajon .movement-form-grid { grid-template-columns: minmax(0, 1fr); }
+}

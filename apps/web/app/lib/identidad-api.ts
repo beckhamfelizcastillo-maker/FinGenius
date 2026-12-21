@@ -34,6 +34,11 @@ export async function enviarIdentidad<T = void>(ruta: string, datos: object = {}
   return (texto ? JSON.parse(texto) : undefined) as T;
 }
 
+export async function consultarNombre(signal?: AbortSignal): Promise<string> {
+  const respuesta = await fetch("/api/identidad/sesion", { cache: "no-store", credentials: "include", signal });
+  return respuesta.ok ? (await respuesta.json() as { nombre: string }).nombre : "";
+}
+
 export function mensajeIdentidad(error: unknown, esLogin = false): string {
   if (error instanceof ErrorApi) {
     if (error.status === 401) return esLogin

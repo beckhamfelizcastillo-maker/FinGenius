@@ -210,9 +210,8 @@ async function comprobarSaldo(page: Page, cuentaId: string, saldo: number) {
   const saldoDop = new Intl.NumberFormat("es-DO", { style: "currency", currency: "DOP" }).format(saldo);
   await page.getByRole("link", { name: "Inicio", exact: true }).click();
   await expect(page).toHaveURL("/inicio");
-  const tarjeta = page.getByRole("region", { name: "Saldo actual por moneda" })
-    .getByRole("article").filter({ hasText: "1 cuenta en DOP" });
-  await expect(tarjeta.getByText(saldoDop, { exact: true })).toBeVisible();
+  const patrimonio = page.getByRole("region", { name: "Patrimonio neto" });
+  await expect(patrimonio.getByText(saldoDop, { exact: true }).first()).toBeVisible();
 }
 
 async function llenarSecreto(campo: Locator, secreto: string, etiqueta: string) {
@@ -225,7 +224,7 @@ async function llenarSecreto(campo: Locator, secreto: string, etiqueta: string) 
 test("A. El registro, la verificación y el acceso por la interfaz abren /inicio", async ({ page, request }) => {
   const usuario = nuevoUsuario();
   await page.goto("/registro");
-  await page.getByLabel("Nombre", { exact: true }).fill(usuario.nombre);
+  await page.getByLabel("Nombre completo", { exact: true }).fill(usuario.nombre);
   await page.getByLabel("Correo electrónico", { exact: true }).fill(usuario.correo);
   await llenarSecreto(page.getByLabel("Contraseña", { exact: true }), usuario.contrasena, "Contraseña");
   await llenarSecreto(page.getByLabel("Confirmar contraseña", { exact: true }), usuario.contrasena, "Confirmar contraseña");
@@ -255,7 +254,7 @@ test("A. El registro, la verificación y el acceso por la interfaz abren /inicio
     () => page.getByRole("button", { name: "Activar y continuar", exact: true }).click(), 200);
 
   await expect(page).toHaveURL("/inicio");
-  await expect(page.getByRole("heading", { name: "Un resumen claro." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Hola|Bienvenido), / })).toBeVisible();
   await comprobarSesion(page, usuario.correo);
 });
 
@@ -267,29 +266,31 @@ test("B. Un gasto real actualiza el saldo y anularlo lo restituye", async ({ pag
   const motivo = "Anulación del gasto de prueba";
 
   await page.goto("/movimientos");
-  await page.getByRole("button", { name: "Nuevo movimiento", exact: true }).click();
-  const formulario = page.getByRole("region", { name: "Nuevo movimiento" });
+  await page.getByRole("button", { name: "Nueva transacción", exact: true }).click();
+  const formulario = page.getByRole("dialog", { name: "Nueva transacción" });
   await formulario.getByRole("radio", { name: "Gasto", exact: true }).check();
   await formulario.getByLabel("Cuenta").selectOption(cuenta.id);
   await formulario.getByLabel("Monto").fill("250.50");
   await formulario.getByLabel("Descripción", { exact: true }).fill(descripcion);
   const alta = await respuestaDeInterfaz(page, transacciones,
-    () => formulario.getByRole("button", { name: "Registrar movimiento", exact: true }).click(), 201);
+    () => formulario.getByRole("button", { name: "Guardar transacción", exact: true }).click(), 201);
   const movimiento = await alta.json() as { id: string };
   expect(movimiento).toMatchObject({
     id: expect.any(String), cuentaId: cuenta.id, monto: 250.50, tipo: "gasto", estado: "confirmada",
   });
 
   const fila = page.getByRole("row").filter({ hasText: descripcion });
-  await expect(fila.getByText("Confirmado", { exact: true })).toBeVisible();
+  await expect(fila.getByText("Confirmada", { exact: true })).toBeVisible();
   await comprobarSaldo(page, cuenta.id, 749.50);
 
   await page.getByRole("link", { name: "Movimientos", exact: true }).click();
-  await fila.getByRole("button", { name: "Anular " + descripcion, exact: true }).click();
-  await fila.getByLabel("Motivo de anulación", { exact: true }).fill(motivo);
+  await fila.getByRole("button", { name: descripcion }).click();
+  const detalleVisible = page.getByRole("region", { name: "Detalle del movimiento" });
+  await detalleVisible.getByRole("button", { name: "Anular", exact: true }).click();
+  await detalleVisible.getByLabel("Motivo de anulación", { exact: true }).fill(motivo);
   const ruta = transacciones + "/" + movimiento.id;
   await respuestaDeInterfaz(page, ruta + "/anular",
-    () => fila.getByRole("button", { name: "Anular movimiento", exact: true }).click(), 204);
+    () => detalleVisible.getByRole("button", { name: "Anular movimiento", exact: true }).click(), 204);
   await expect(fila).toHaveCount(0);
   const detalle = await consultar(page, ruta, 200);
   expect(await detalle.json()).toMatchObject({ estado: "anulada", motivoAnulacion: motivo });
@@ -357,22 +358,22 @@ test("E. El enlace de Mailpit cambia la contraseña por HTTP, revoca la sesión 
 test("F. Una tarjeta creada en /cuentas suma el gasto a la deuda, avisa del duplicado y permite cerrar sesión", async ({ page, request }) => {
   await abrirSesionNueva(page, await registrarYVerificar(page, request));
   await page.goto("/cuentas");
-  await page.getByRole("button", { name: "Nueva cuenta" }).first().click();
+  await page.getByRole("button", { name: "Agregar cuenta" }).first().click();
   await page.locator("#cuenta-nombre").fill("Tarjeta real");
   await page.locator("#cuenta-tipo").selectOption("tarjeta_credito");
   await page.getByLabel("Deuda actual").fill("500");
   const alta = await respuestaDeInterfaz(page, cuentas,
-    () => page.getByRole("region", { name: "Crear cuenta" }).getByRole("button", { name: "Crear cuenta", exact: true }).click(), 201);
+    () => page.getByRole("dialog", { name: "Agregar cuenta" }).getByRole("button", { name: "Crear cuenta", exact: true }).click(), 201);
   const tarjeta = await alta.json() as Cuenta;
 
   await page.getByRole("link", { name: "Movimientos", exact: true }).click();
   for (const aviso of ["saldo de la cuenta fue actualizado", "Se parece a otro"]) {
-    await page.getByRole("button", { name: "Nuevo movimiento", exact: true }).click();
-    const formulario = page.getByRole("region", { name: "Nuevo movimiento" });
+    await page.getByRole("button", { name: "Nueva transacción", exact: true }).click();
+    const formulario = page.getByRole("dialog", { name: "Nueva transacción" });
     await formulario.getByLabel("Monto").fill("35");
     await formulario.getByLabel("Descripción", { exact: true }).fill("Pasaje");
     await respuestaDeInterfaz(page, transacciones,
-      () => formulario.getByRole("button", { name: "Registrar movimiento", exact: true }).click(), 201);
+      () => formulario.getByRole("button", { name: "Guardar transacción", exact: true }).click(), 201);
     await expect(page.getByRole("status").filter({ hasText: aviso })).toBeVisible();
   }
   const actual = await consultar(page, cuentas + "/" + tarjeta.id, 200);
@@ -388,7 +389,7 @@ test("F. Una tarjeta creada en /cuentas suma el gasto a la deuda, avisa del dupl
 test("G. La contraseña se recupera por la interfaz con el enlace del correo", async ({ page, request }) => {
   const usuario = await registrarYVerificar(page, request);
   await page.goto("/recuperacion");
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(usuario.correo);
+  await page.getByLabel("Correo de tu cuenta", { exact: true }).fill(usuario.correo);
   await respuestaDeInterfaz(page, identidad + "/recuperacion",
     () => page.getByRole("button", { name: "Enviar enlace", exact: true }).click(), 202);
   const texto = await leerCorreo(request, usuario.correo, "Recupera tu contraseña de FinGenius");

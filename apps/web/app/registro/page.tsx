@@ -1,22 +1,17 @@
 import type { Metadata } from "next";
-import { AccessShell, DarkInfoCard, InfoList } from "@/app/components/access-shell";
+import { AccessShell } from "@/app/components/access-shell";
 import { RegisterForm } from "@/app/components/access-forms";
-import { retornoInterno } from "@/app/lib/identidad-api";
+import { conRetorno, retornoInterno } from "@/app/lib/identidad-api";
 
 export const metadata: Metadata = { title: "Crea tu cuenta" };
 
 export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ retorno?: string | string[] }> }) {
-  const { retorno } = await searchParams;
+  const retorno = retornoInterno((await searchParams).retorno);
   return (
-    <AccessShell active="registro" breadcrumb="Registro" title="Crea tu cuenta" description="Empieza a organizar tus finanzas con tu correo o con Google." aside={
-      <>
-        <DarkInfoCard eyebrow="Tu cuenta" title="Primer paso" description="Elige cómo quieres registrarte." />
-        <InfoList title="Antes de continuar" items={[
-          { title: "Continuar con Google", description: "Usa tu cuenta de Google para registrarte." },
-        ]} />
-      </>
-    }>
-      <RegisterForm retorno={retornoInterno(retorno)} />
+    <AccessShell paso={1} title="Crea tu cuenta"
+      description="Empieza con el plan gratuito. Luego verificas tu correo y activas la verificación en dos pasos."
+      enlace={{ pregunta: "¿Ya tienes cuenta?", texto: "Inicia sesión", href: conRetorno("/iniciar-sesion", retorno) }}>
+      <RegisterForm retorno={retorno} />
     </AccessShell>
   );
 }

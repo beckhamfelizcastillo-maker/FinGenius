@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, CircleAlert, CircleCheck, Pencil, Plus, WalletCards, X } from "lucide-react";
+import { Archive, Banknote, CircleAlert, Info, Landmark, LockKeyhole, Pencil, Plus, Wallet, X } from "lucide-react";
 import {
   archivarCuenta,
   crearCuenta,
@@ -16,8 +16,14 @@ import {
   listarCuentas,
   mensajeErrorApi,
   nombresTipoCuenta,
+  negarDinero,
+  sumarDinero,
 } from "@/app/lib/finanzas-api";
 import type { Cuenta, DatosCuenta, Moneda, TipoCuenta } from "@/app/lib/finanzas-api";
+
+import { PestanasMovimientos } from "@/app/components/finance-shell";
+import { Field, FormMessage } from "@/app/components/form-controls";
+import "@/app/cuentas.css";
 
 const tiposCuenta: TipoCuenta[] = [
   "corriente",
@@ -66,7 +72,7 @@ function enteroOpcional(valor: string): number | null {
   return limpio === "" ? null : Number(limpio);
 }
 
-function AccountForm({
+function FormularioCuenta({
   cuenta,
   onClose,
   onSaved,
@@ -74,10 +80,14 @@ function AccountForm({
 }: {
   cuenta?: Cuenta;
   onClose: () => void;
-  onSaved: (cuenta: Cuenta, esEdicion: boolean) => void;
-  onRefresh: () => Promise<void>;
+  onSaved: (esEdicion: boolean) => void;
+  onRefresh: () => void;
 }) {
   const router = useRouter();
+  const dialogo = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!dialogo.current?.open) dialogo.current?.showModal();
+  }, []);
   const [valores, setValores] = useState<EstadoCuentaForm>(() => estadoInicial(cuenta));
   const [error, setError] = useState("");
   const [erroresCampo, setErroresCampo] = useState<Record<string, string[]>>({});
@@ -134,8 +144,10 @@ function AccountForm({
 
     setEnviando(true);
     try {
-      const resultado = cuenta ? await editarCuenta(cuenta.id, datos) : await crearCuenta(datos);
-      onSaved(resultado, Boolean(cuenta));
+      if (cuenta) await editarCuenta(cuenta.id, datos);
+      else await crearCuenta(datos);
+      dialogo.current?.close();
+      onSaved(Boolean(cuenta));
     } catch (fallo) {
       if (fallo instanceof ErrorApi && fallo.status === 401) {
         router.replace("/iniciar-sesion?retorno=/cuentas");
@@ -144,7 +156,7 @@ function AccountForm({
       if (fallo instanceof ErrorApi && fallo.errors) setErroresCampo(fallo.errors);
       setError(mensajeErrorApi(fallo, "No se pudo guardar la cuenta."));
       if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
-        await onRefresh();
+        onRefresh();
       }
     } finally {
       setEnviando(false);
@@ -154,20 +166,19 @@ function AccountForm({
   const errorSaldo = erroresCampo.saldoInicial?.join(" ");
 
   return (
-    <section aria-labelledby="account-form-title" className="movement-form-panel">
+    <dialog aria-labelledby="account-form-title" className="finance-drawer cuentas-cajon" onClose={onClose} ref={dialogo}>
       <div className="movement-form-heading">
         <div>
-          <p className="eyebrow">{cuenta ? "ACTUALIZAR CUENTA" : "NUEVA CUENTA"}</p>
-          <h2 id="account-form-title">{cuenta ? "Editar cuenta" : "Crear cuenta"}</h2>
+          <h2 id="account-form-title">{cuenta ? "Editar cuenta" : "Agregar cuenta"}</h2>
           <p>{esDeuda ? "En tarjetas y préstamos, el importe positivo representa lo que debes." : "Registra el saldo inicial en la moneda de la cuenta."}</p>
         </div>
-        <button aria-label="Cerrar formulario de cuenta" className="icon-button" onClick={onClose} type="button">
+        <button aria-label="Cerrar" className="icon-button" onClick={() => dialogo.current?.close()} type="button">
           <X aria-hidden="true" size={19} />
         </button>
       </div>
 
       <form className="movement-form" noValidate onSubmit={guardar}>
-        {error ? <div className="form-message error" role="alert"><CircleAlert aria-hidden="true" size={18} />{error}</div> : null}
+        {error ? <FormMessage tone="error">{error}</FormMessage> : null}
 
         <div className="movement-form-grid">
           <div className="form-field">
@@ -214,10 +225,9 @@ function AccountForm({
             <input className="text-input" id="cuenta-fecha" onChange={(e) => cambiar("fechaApertura", e.target.value)} required type="date" value={valores.fechaApertura} />
           </div>
 
-          <div className="form-field">
-            <label htmlFor="cuenta-institucion">Institución</label>
+          <Field id="cuenta-institucion" label="Institución">
             <input autoComplete="off" className="text-input" id="cuenta-institucion" maxLength={100} onChange={(e) => cambiar("institucion", e.target.value)} placeholder="Opcional" value={valores.institucion} />
-          </div>
+          </Field>
 
           <div className="form-field">
             <label htmlFor="cuenta-ultimos">Últimos 4 dígitos</label>
@@ -272,241 +282,320 @@ function AccountForm({
         <div className="movement-form-actions">
           <p><span aria-hidden="true">*</span> Campos necesarios</p>
           <div>
-            <button className="button button-quiet" onClick={onClose} type="button">Cancelar</button>
+            <button className="button button-secondary" onClick={() => dialogo.current?.close()} type="button">Cancelar</button>
             <button className="button button-primary" disabled={enviando} type="submit">
               {enviando ? "Guardando…" : cuenta ? "Guardar cambios" : "Crear cuenta"}
             </button>
           </div>
         </div>
       </form>
-    </section>
+    </dialog>
   );
 }
 
-export function AccountsPage() {
+
+const coloresSaldo = ["#0b3b66", "#2075b7", "#75a6d3", "#ff9326", "#4f8ec5"];
+
+function nombreCuenta({ datos }: Cuenta) {
+  return datos.ultimosCuatro ? datos.nombre + " ··" + datos.ultimosCuatro : datos.nombre;
+}
+
+function totalCuentas(cuentas: Cuenta[]) {
+  return cuentas.reduce((saldo, cuenta) => sumarDinero(saldo, cuenta.saldoActual), "0");
+}
+
+function cantidadCuentas(cantidad: number) {
+  return cantidad === 1 ? "1 cuenta" : cantidad + " cuentas";
+}
+
+function cantidadPasivos(cuentas: Cuenta[]) {
+  const tarjetas = cuentas.filter(({ datos }) => datos.tipo === "tarjeta_credito").length;
+  const prestamos = cuentas.length - tarjetas;
+  return [
+    tarjetas > 0 && (tarjetas === 1 ? "1 tarjeta" : tarjetas + " tarjetas"),
+    prestamos > 0 && (prestamos === 1 ? "1 préstamo" : prestamos + " préstamos"),
+  ].filter(Boolean).join(" y ") || "0 cuentas";
+}
+
+function siguientePago(hoy: string, diaPago: number) {
+  const [anio, mes, dia] = hoy.split("-").map(Number);
+  let mesPago = mes - 1;
+  const diasDelMes = () => new Date(Date.UTC(anio, mesPago + 1, 0)).getUTCDate();
+  if (Math.min(diaPago, diasDelMes()) < dia) mesPago += 1;
+  const fecha = new Date(Date.UTC(anio, mesPago, Math.min(diaPago, diasDelMes()), 16));
+  return new Intl.DateTimeFormat("es-DO", {
+    weekday: "short", day: "numeric", month: "short", timeZone: "America/Santo_Domingo",
+  }).format(fecha).replace(/[,\.]| de/g, "");
+}
+
+function ResumenCuentas({ activos, pasivos, moneda }: { activos: Cuenta[]; pasivos: Cuenta[]; moneda: Moneda }) {
+  const otra = moneda === "DOP" ? "USD" : "DOP";
+  const enMoneda = (cuentas: Cuenta[], seleccion: Moneda) => cuentas.filter((cuenta) => cuenta.datos.moneda === seleccion);
+  const activosPrincipal = enMoneda(activos, moneda);
+  const pasivosPrincipal = enMoneda(pasivos, moneda);
+  const activosOtra = enMoneda(activos, otra);
+  const pasivosOtra = enMoneda(pasivos, otra);
+  const saldo = totalCuentas(activosPrincipal);
+  const deuda = totalCuentas(pasivosPrincipal);
+  const saldoOtra = totalCuentas(activosOtra);
+  const deudaOtra = totalCuentas(pasivosOtra);
+  const detalle = (cuentas: Cuenta[], total: string) => cuentas.length
+    ? " · más " + formatearDinero(total, otra) + " en " + cantidadCuentas(cuentas.length)
+    : "";
+
+  return (
+    <div className="cuentas-resumen">
+      <section className="panel">
+        <h2 className="panel-label">Activos</h2>
+        <p className="panel-amount">{formatearDinero(saldo, moneda)}</p>
+        <p className="panel-lead">{cantidadCuentas(activosPrincipal.length)}{detalle(activosOtra, saldoOtra)}</p>
+      </section>
+      <section className="panel">
+        <h2 className="panel-label">Pasivos</h2>
+        <p className="panel-amount">{formatearDinero(deuda, moneda)}</p>
+        <p className="panel-lead">{cantidadPasivos(pasivosPrincipal)}{detalle(pasivosOtra, deudaOtra)}</p>
+      </section>
+      <section className="panel panel-dark">
+        <h2 className="panel-label">Patrimonio neto</h2>
+        <p className="panel-amount">{formatearDinero(sumarDinero(saldo, negarDinero(deuda)), moneda)}</p>
+        <p className="panel-lead">Activos menos pasivos{detalle([...activosOtra, ...pasivosOtra], sumarDinero(saldoOtra, negarDinero(deudaOtra)))}</p>
+      </section>
+    </div>
+  );
+}
+
+function DistribucionSaldos({ segmentos }: { segmentos: { cuenta: Cuenta; porcentaje: number; inicio: number }[] }) {
+  return (
+    <svg className="cuentas-distribucion" viewBox="0 0 100 12" preserveAspectRatio="none" role="img"
+      aria-label={"Distribución de saldos positivos. " + segmentos.map(({ cuenta, porcentaje }) =>
+        nombreCuenta(cuenta) + ": " + formatearDinero(cuenta.saldoActual, cuenta.datos.moneda) + ", " +
+        Math.round(porcentaje) + " %").join("; ")}>
+      {segmentos.map(({ cuenta, porcentaje, inicio }, indice) => (
+        <rect key={cuenta.id} x={inicio} y="0" width={porcentaje} height="12" fill={coloresSaldo[indice % coloresSaldo.length]}
+          stroke="white" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      ))}
+    </svg>
+  );
+}
+
+export function AccountsPage({ abrirNueva = false }: { abrirNueva?: boolean }) {
   const router = useRouter();
-  const [cuentas, setCuentas] = useState<Cuenta[]>([]);
+  const [cuentas, setCuentas] = useState<Cuenta[] | null>(null);
   const [verArchivadas, setVerArchivadas] = useState(false);
-  const [cargando, setCargando] = useState(true);
+  const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
-  const [avisoExito, setAvisoExito] = useState(false);
-  const [modoFormulario, setModoFormulario] = useState<"nuevo" | Cuenta | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; error?: boolean }>();
+  const [modoFormulario, setModoFormulario] = useState<"nuevo" | Cuenta | null>(abrirNueva ? "nuevo" : null);
   const [archivarId, setArchivarId] = useState("");
   const [archivando, setArchivando] = useState(false);
-
-  const recargar = useCallback(async (incluirArchivadas = verArchivadas) => {
-    setCargando(true);
-    try {
-      const lista = await listarCuentas(incluirArchivadas);
-      setCuentas(lista);
-      setError("");
-    } catch (fallo) {
-      if (fallo instanceof ErrorApi && fallo.status === 401) {
-        router.replace("/iniciar-sesion?retorno=/cuentas");
-        return;
-      }
-      setError(mensajeErrorApi(fallo, "No se pudieron cargar las cuentas."));
-    } finally {
-      setCargando(false);
-    }
-  }, [router, verArchivadas]);
+  const agregar = useRef<HTMLButtonElement>(null);
+  const origenFormulario = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const control = new AbortController();
-    listarCuentas(verArchivadas, control.signal)
+    listarCuentas(true, control.signal)
       .then((lista) => {
-        setCuentas(lista);
-        setError("");
+        if (!control.signal.aborted) setCuentas(lista);
       })
       .catch((fallo: unknown) => {
-        if (fallo instanceof Error && fallo.name === "AbortError") return;
+        if (control.signal.aborted) return;
         if (fallo instanceof ErrorApi && fallo.status === 401) {
           router.replace("/iniciar-sesion?retorno=/cuentas");
           return;
         }
         setError(mensajeErrorApi(fallo, "No se pudieron cargar las cuentas."));
-      })
-      .finally(() => {
-        if (!control.signal.aborted) setCargando(false);
       });
     return () => control.abort();
-  }, [router, verArchivadas]);
+  }, [router, version]);
 
-  async function cuentaGuardada(_cuenta: Cuenta, esEdicion: boolean) {
+  function recargar() {
+    setError("");
+    setVersion((actual) => actual + 1);
+  }
+
+  function abrirFormulario(modo: "nuevo" | Cuenta, boton: HTMLButtonElement) {
+    origenFormulario.current = boton;
+    setAviso(undefined);
+    setModoFormulario(modo);
+  }
+
+  function cerrarFormulario() {
     setModoFormulario(null);
-    setAvisoExito(true);
-    setAviso(esEdicion ? "La cuenta se actualizó." : "La cuenta se creó correctamente.");
-    await recargar();
+    (origenFormulario.current?.isConnected ? origenFormulario.current : agregar.current)?.focus();
   }
 
   async function confirmarArchivo(id: string) {
     setArchivando(true);
     try {
       await archivarCuenta(id);
-      setAvisoExito(true);
-      setAviso("La cuenta fue archivada. Sus movimientos se conservan en el historial.");
+      setAviso({ texto: "La cuenta fue archivada. Sus movimientos se conservan en el historial." });
       setArchivarId("");
-      await recargar();
+      agregar.current?.focus();
+      recargar();
     } catch (fallo) {
       if (fallo instanceof ErrorApi && fallo.status === 401) {
         router.replace("/iniciar-sesion?retorno=/cuentas");
         return;
       }
-      setAvisoExito(false);
-      setAviso(mensajeErrorApi(fallo, "No se pudo archivar la cuenta."));
+      setAviso({ texto: mensajeErrorApi(fallo, "No se pudo archivar la cuenta."), error: true });
       if (fallo instanceof ErrorApi && (fallo.status === 404 || fallo.status === 409)) {
         setArchivarId("");
-        await recargar();
+        recargar();
       }
     } finally {
       setArchivando(false);
     }
   }
 
+  const hoy = hoyEnSantoDomingo();
+  const fechaSaldo = formatearFecha(hoy).replace(/\.| de/g, "");
+  const activas = cuentas?.filter((cuenta) => cuenta.estado === "activa") ?? [];
+  const archivadas = cuentas?.filter((cuenta) => cuenta.estado === "archivada") ?? [];
+  const activos = activas.filter(({ datos }) => !esCuentaDeuda(datos.tipo));
+  const pasivos = activas.filter(({ datos }) => esCuentaDeuda(datos.tipo));
+  const moneda = activas.some(({ datos }) => datos.moneda === "DOP") || activas.length === 0 ? "DOP" : "USD";
+  const positivos = activos.filter(({ datos, saldoActual }) => datos.moneda === moneda && Number(saldoActual) > 0);
+  const totalPositivo = Number(totalCuentas(positivos));
+  const segmentos: { cuenta: Cuenta; porcentaje: number; inicio: number }[] = [];
+  let inicio = 0;
+  for (const cuenta of positivos) {
+    const porcentaje = 100 * Number(cuenta.saldoActual) / totalPositivo;
+    segmentos.push({ cuenta, porcentaje, inicio });
+    inicio += porcentaje;
+  }
+  const porcentajes = new Map(segmentos.map(({ cuenta, porcentaje }) => [cuenta.id, Math.round(porcentaje)]));
+
+  function fila(cuenta: Cuenta) {
+    const { datos, estado, id, saldoActual } = cuenta;
+    const deuda = esCuentaDeuda(datos.tipo);
+    const Icono = datos.tipo === "efectivo" ? Banknote : datos.tipo === "billetera_digital" ? Wallet : Landmark;
+    const pago = [
+      datos.pagoMinimo !== null && "Pago mínimo " + formatearDinero(datos.pagoMinimo, datos.moneda),
+      datos.diaPago && (datos.pagoMinimo === null ? "Vence " : "vence ") + siguientePago(hoy, datos.diaPago),
+    ].filter(Boolean).join(" · ");
+    const tipo = datos.tipo === "corriente" ? "Corriente" : datos.tipo === "ahorro" ? "Ahorro" : nombresTipoCuenta[datos.tipo];
+    const detalle = [tipo, datos.moneda, datos.institucion].filter(Boolean).join(" · ");
+    const limite = datos.limiteCredito;
+    const uso = limite !== null && Number(limite) > 0 ? Math.max(0, 100 * Number(saldoActual) / Number(limite)) : null;
+
+    return (
+      <li className="cuentas-fila" key={id}>
+        <div className="cuentas-fila-cabecera">
+          {!deuda && <span className="cuentas-icono"><Icono aria-hidden="true" size={18} /></span>}
+          <div className="cuentas-identidad">
+            <strong>{nombreCuenta(cuenta)}</strong>
+            <small className={deuda && datos.pagoMinimo !== null ? "cuentas-pago" : undefined}>{deuda && pago ? pago : detalle}</small>
+            {deuda && datos.cuotasPactadas && <small>{datos.cuotasPactadas} cuotas pactadas</small>}
+            {estado === "archivada" && <small>Apertura {formatearFecha(datos.fechaApertura)}</small>}
+          </div>
+          <div className="cuentas-saldo">
+            <strong>{formatearDinero(saldoActual, datos.moneda)}</strong>
+            {porcentajes.has(id) && <small>{porcentajes.get(id)} %</small>}
+          </div>
+          {estado === "activa" && (
+            <div className="row-actions">
+              <button aria-label={"Editar " + datos.nombre} className="icon-button" onClick={(e) => abrirFormulario(cuenta, e.currentTarget)} type="button">
+                <Pencil aria-hidden="true" size={15} />
+              </button>
+              <button aria-label={"Archivar " + datos.nombre} aria-expanded={archivarId === id} className="icon-button" disabled={archivando} onClick={() => setArchivarId(id)} type="button">
+                <Archive aria-hidden="true" size={15} />
+              </button>
+            </div>
+          )}
+        </div>
+        {limite !== null && uso !== null && (
+          <svg className="cuentas-uso" viewBox="0 0 100 6" preserveAspectRatio="none" role="img"
+            aria-label={Math.round(uso) + " % usado de " + formatearDinero(limite, datos.moneda)}>
+            <rect width="100" height="6" fill="#e3ded4" />
+            <rect width={Math.min(uso, 100)} height="6" fill={uso > 50 ? "#ff9326" : "#2075b7"} />
+          </svg>
+        )}
+        {(limite !== null || Boolean(datos.diaCorte)) && (
+          <div className="cuentas-limite">
+            <small>{[limite !== null && "Límite " + formatearDinero(limite, datos.moneda), datos.diaCorte && "corte " + datos.diaCorte].filter(Boolean).join(" · ")}</small>
+            {uso !== null && <small>{Math.round(uso)} % usado</small>}
+          </div>
+        )}
+        {archivarId === id && (
+          <div className="cancel-confirmation" role="region" aria-label={"Confirmar archivo de " + datos.nombre}>
+            <p><strong>¿Archivar «{datos.nombre}»?</strong></p>
+            <p>Liberará un cupo de tu plan. Sus movimientos previos permanecerán en el historial.</p>
+            <div>
+              <button className="button button-secondary" disabled={archivando} onClick={() => setArchivarId("")} type="button">Cancelar</button>
+              <button autoFocus className="button button-danger" disabled={archivando} onClick={() => void confirmarArchivo(id)} type="button">
+                {archivando ? "Archivando…" : "Archivar cuenta"}
+              </button>
+            </div>
+          </div>
+        )}
+      </li>
+    );
+  }
+
   return (
-    <div className="movements-page">
-      <header className="finance-page-heading movements-heading">
+    <div className="cuentas-pagina">
+      <header className="finance-page-heading">
         <div>
-          <p className="eyebrow">CUENTAS FINANCIERAS</p>
-          <h1>Tus cuentas.</h1>
-          <p className="page-lead">Administra tus cuentas bancarias, efectivo, tarjetas y préstamos.</p>
+          <h1>Cuentas y tarjetas</h1>
+          <p className="page-lead">Saldos al {fechaSaldo}. De las tarjetas guardamos solo el nombre y los últimos 4 dígitos.</p>
         </div>
-        <button className="button button-primary" onClick={() => { setModoFormulario("nuevo"); setAviso(""); }} type="button">
-          <Plus aria-hidden="true" size={18} />Nueva cuenta
-        </button>
+        <div className="finance-actions">
+          <button aria-pressed={verArchivadas} className="button button-secondary" onClick={() => setVerArchivadas(!verArchivadas)} type="button">
+            {verArchivadas ? "Ocultar archivadas" : "Ver archivadas"}{archivadas.length > 0 && " (" + archivadas.length + ")"}
+          </button>
+          <button className="button button-primary" onClick={(e) => abrirFormulario("nuevo", e.currentTarget)} ref={agregar} type="button">
+            <Plus aria-hidden="true" size={16} />Agregar cuenta
+          </button>
+        </div>
       </header>
+      <PestanasMovimientos activa="cuentas" />
 
-      {aviso ? (
-        <div className={`inline-notice${avisoExito ? " notice-success" : " notice-error"}`} role={avisoExito ? "status" : "alert"}>
-          {avisoExito ? <CircleCheck aria-hidden="true" size={18} /> : <CircleAlert aria-hidden="true" size={18} />}{aviso}
+      {aviso && <FormMessage tone={aviso.error ? "error" : "success"}>{aviso.texto}</FormMessage>}
+      {error && (
+        <div className="page-error" role="alert">
+          <CircleAlert aria-hidden="true" size={20} />
+          <div><strong>No pudimos cargar las cuentas.</strong><p>{error}</p></div>
+          <button className="button button-secondary" onClick={recargar} type="button">Volver a intentar</button>
         </div>
-      ) : null}
+      )}
+      {!cuentas && !error && <p className="panel-lead" role="status">Cargando cuentas…</p>}
+      {cuentas && (
+        <>
+          <ResumenCuentas activos={activos} pasivos={pasivos} moneda={moneda} />
+          <div className="cuentas-paneles">
+            <section aria-labelledby="cuentas-activas" className="panel">
+              <header className="panel-head"><div><h2 id="cuentas-activas">Cuentas</h2><p className="panel-lead">Dinero disponible</p></div></header>
+              {segmentos.length > 0 && <DistribucionSaldos segmentos={segmentos} />}
+              {activos.length ? <ul className="cuentas-lista">{activos.map(fila)}</ul> : <p className="panel-lead">Aún no tienes cuentas de activo.</p>}
+              <p className="sand-note"><Info aria-hidden="true" size={15} />Las cuentas no se eliminan. Si ya no usas una, archívala: su historial sigue guardado.</p>
+            </section>
+            <section aria-labelledby="cuentas-pasivos" className="panel">
+              <header className="panel-head"><div><h2 id="cuentas-pasivos">Tarjetas y préstamos</h2><p className="panel-lead">Lo que debes y cuándo vence</p></div></header>
+              {pasivos.length ? <ul className="cuentas-lista">{pasivos.map(fila)}</ul> : <p className="panel-lead">Aún no tienes tarjetas ni préstamos.</p>}
+              <p className="sand-note cuentas-privacidad"><LockKeyhole aria-hidden="true" size={15} />No guardamos vencimiento, CVV ni dirección de tus tarjetas.</p>
+            </section>
+            {verArchivadas && (
+              <section aria-labelledby="cuentas-archivadas" className="panel cuentas-archivo">
+                <header className="panel-head"><h2 id="cuentas-archivadas">Cuentas archivadas</h2></header>
+                {archivadas.length ? <ul className="cuentas-lista">{archivadas.map(fila)}</ul> : <p className="panel-lead">No tienes cuentas archivadas.</p>}
+              </section>
+            )}
+          </div>
+        </>
+      )}
 
-      {modoFormulario ? (
-        <AccountForm
+      {modoFormulario && (
+        <FormularioCuenta
           cuenta={modoFormulario === "nuevo" ? undefined : modoFormulario}
           key={modoFormulario === "nuevo" ? "nuevo" : modoFormulario.id}
-          onClose={() => setModoFormulario(null)}
-          onRefresh={() => recargar()}
-          onSaved={cuentaGuardada}
+          onClose={cerrarFormulario}
+          onRefresh={recargar}
+          onSaved={(esEdicion) => {
+            setAviso({ texto: esEdicion ? "La cuenta se actualizó." : "La cuenta se creó correctamente." });
+            recargar();
+          }}
         />
-      ) : null}
-
-      <section aria-labelledby="accounts-list-title" className="list-section">
-        <div className="list-toolbar">
-          <div>
-            <p className="eyebrow">LISTADO</p>
-            <h2 id="accounts-list-title">{verArchivadas ? "Cuentas activas y archivadas" : "Cuentas activas"}</h2>
-          </div>
-          <label className="checkbox-row">
-            <input
-              checked={verArchivadas}
-              onChange={(e) => {
-                setCargando(true);
-                setVerArchivadas(e.target.checked);
-              }}
-              type="checkbox"
-            />
-            <span>Ver archivadas</span>
-          </label>
-        </div>
-
-        {error ? (
-          <div className="page-error" role="alert">
-            <CircleAlert aria-hidden="true" size={20} />
-            <div><strong>No pudimos cargar las cuentas.</strong><p>{error}</p></div>
-            <button className="button button-secondary" onClick={() => void recargar()} type="button">Volver a intentar</button>
-          </div>
-        ) : null}
-
-        {cargando ? (
-          <div aria-busy="true" className="table-loading"><span aria-hidden="true" className="loading-mark" /><span>Cargando cuentas…</span></div>
-        ) : null}
-
-        {!cargando && !error && cuentas.length === 0 ? (
-          <div className="empty-state list-empty">
-            <span aria-hidden="true" className="empty-icon"><WalletCards size={23} /></span>
-            <h3>Aún no tienes cuentas</h3>
-            <p>Crea tu primera cuenta para empezar a registrar ingresos y gastos.</p>
-            <button className="button button-secondary" onClick={() => setModoFormulario("nuevo")} type="button">Crear cuenta</button>
-          </div>
-        ) : null}
-
-        {!cargando && !error && cuentas.length > 0 ? (
-          <div className="table-scroll">
-            <table className="movement-table catalog-table">
-              <caption className="visually-hidden">Cuentas financieras, tipo, estado y saldo o deuda</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Cuenta</th>
-                  <th scope="col">Tipo</th>
-                  <th scope="col">Apertura</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col">Saldo / Deuda</th>
-                  <th scope="col"><span className="visually-hidden">Acciones</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {cuentas.map((cuenta) => {
-                  const deuda = esCuentaDeuda(cuenta.datos.tipo);
-                  const activa = cuenta.estado === "activa";
-                  return (
-                    <tr key={cuenta.id}>
-                      <td>
-                        <span>
-                          <strong>{cuenta.datos.nombre}</strong>
-                          <small>
-                            {[
-                              cuenta.datos.institucion,
-                              cuenta.datos.ultimosCuatro ? `•••• ${cuenta.datos.ultimosCuatro}` : null,
-                            ].filter(Boolean).join(" · ") || cuenta.datos.moneda}
-                          </small>
-                        </span>
-                      </td>
-                      <td>{nombresTipoCuenta[cuenta.datos.tipo]}<small>{cuenta.datos.moneda}</small></td>
-                      <td>{formatearFecha(cuenta.datos.fechaApertura)}</td>
-                      <td>
-                        <span className={`state-badge${activa ? "" : " anulada"}`}>
-                          <span aria-hidden="true" />{activa ? "Activa" : "Archivada"}
-                        </span>
-                      </td>
-                      <td className={`amount-cell${deuda ? " gasto" : " ingreso"}`}>
-                        <small>{deuda ? "Deuda" : "Saldo"}</small>
-                        {formatearDinero(cuenta.saldoActual, cuenta.datos.moneda)}
-                      </td>
-                      <td>
-                        {activa ? (
-                          <div className="row-actions">
-                            <button aria-label={`Editar ${cuenta.datos.nombre}`} className="icon-button" onClick={() => setModoFormulario(cuenta)} type="button">
-                              <Pencil aria-hidden="true" size={17} />
-                            </button>
-                            <button aria-label={`Archivar ${cuenta.datos.nombre}`} className="icon-button" onClick={() => setArchivarId(cuenta.id)} type="button">
-                              <Archive aria-hidden="true" size={17} />
-                            </button>
-                          </div>
-                        ) : null}
-                        {archivarId === cuenta.id ? (
-                          <div className="cancel-confirmation" role="region" aria-label={`Confirmar archivo de ${cuenta.datos.nombre}`}>
-                            <p><strong>¿Archivar «{cuenta.datos.nombre}»?</strong></p>
-                            <p>Liberará un cupo de tu plan. Sus movimientos previos permanecerán en el historial.</p>
-                            <div>
-                              <button className="button button-quiet" onClick={() => setArchivarId("")} type="button">Cancelar</button>
-                              <button autoFocus className="button button-danger" disabled={archivando} onClick={() => void confirmarArchivo(cuenta.id)} type="button">
-                                {archivando ? "Archivando…" : "Archivar cuenta"}
-                              </button>
-                            </div>
-                          </div>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </section>
+      )}
     </div>
   );
 }

@@ -61,6 +61,11 @@ export async function prepararApiFinanzas(page: Page, { muchos = false }: { much
     const ruta = url.pathname;
     const metodo = request.method();
 
+    if (ruta === "/api/identidad/sesion") {
+      await route.fulfill({ json: { nombre: "Usuario Prueba", correo: "usuario@example.test", plan: "gratuito", idioma: "es", tema: "claro" } });
+      return;
+    }
+
     if (ruta === "/api/cuentas" && metodo === "GET") {
       const incluirArchivadas = url.searchParams.get("incluirArchivadas") === "true";
       await route.fulfill({ json: incluirArchivadas ? cuentas : cuentas.filter((c) => c.estado === "activa") });

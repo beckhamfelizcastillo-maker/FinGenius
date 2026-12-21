@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Cambiar contraseña" };
 
 export default function RecuperarPagina() {
   return (
-    <AccessShell active="recuperacion" breadcrumb="Recuperación" title="Cambia tu contraseña"
+    <AccessShell title="Cambia tu contraseña" enlace={{ pregunta: "¿La recordaste?", texto: "Inicia sesión", href: "/iniciar-sesion" }}
       description="Al elegir una contraseña nueva se cerrarán tus sesiones abiertas.">
       <ConfirmarRecuperacionForm />
     </AccessShell>
