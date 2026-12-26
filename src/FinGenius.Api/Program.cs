@@ -12,6 +12,9 @@ builder.Host.UseSerilog((_, servicios, logger) => logger.ReadFrom.Services(servi
 builder.Services.AgregarRegistroApi(builder.Configuration);
 builder.Services.AgregarLlavero(builder.Configuration, builder.Environment);
 builder.Services.AgregarAccesoApi();
+builder.Services.AgregarCuentas();
+builder.Services.AgregarCatalogo();
+builder.Services.AgregarTransacciones();
 builder.Services.AgregarRecuperacionApi();
 builder.Services.AgregarAutenticacion();
 builder.Services.AgregarGoogle(builder.Configuration);
@@ -27,7 +30,7 @@ app.Use(async (context, next) =>
 {
     context.Response.OnStarting(() =>
     {
-        if (context.Request.Path.StartsWithSegments("/api/identidad"))
+        if (ProteccionOrigen.EsRutaPrivada(context.Request.Path))
         {
             context.Response.Headers.CacheControl = "no-store";
         }
@@ -55,6 +58,9 @@ app.MapearIdentidad();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapearAcceso();
+app.MapearCuentas();
+app.MapearCatalogo();
+app.MapearTransacciones();
 app.MapearRecuperacion();
 app.MapearGoogle();
 

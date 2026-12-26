@@ -1,6 +1,11 @@
 /// <summary>Rechaza las peticiones que cambian estado enviadas por el navegador desde otro sitio.</summary>
 internal static class ProteccionOrigen
 {
+    public static bool EsRutaPrivada(PathString ruta) =>
+        ruta.StartsWithSegments("/api/identidad") || ruta.StartsWithSegments("/api/cuentas") ||
+        ruta.StartsWithSegments("/api/categorias") || ruta.StartsWithSegments("/api/etiquetas") ||
+        ruta.StartsWithSegments("/api/transacciones");
+
     public static void UsarProteccionOrigen(this WebApplication app)
     {
         var origenWeb = app.Configuration["Identidad:OrigenWeb"]?.TrimEnd('/');
@@ -14,7 +19,7 @@ internal static class ProteccionOrigen
                 return;
             }
 
-            if (!segura && peticion.Path.StartsWithSegments("/api/identidad") && !peticion.HasJsonContentType())
+            if (!segura && EsRutaPrivada(peticion.Path) && !peticion.HasJsonContentType())
             {
                 await Results.Problem(statusCode: 415, title: "Se requiere contenido JSON.").ExecuteAsync(contexto);
                 return;

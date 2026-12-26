@@ -102,8 +102,6 @@ Las cookies de sesión exigen HTTPS, salvo en `localhost`. `Identidad:OrigenWeb`
 
 Fuera de `Development`, la API exige `DataProtection:Blob` y `DataProtection:Clave` (Azure) para conservar las claves que cifran los secretos TOTP. En desarrollo usa el llavero local de tu usuario.
 
-La guía de rutas para las pantallas está en [docs/api-identidad.md](docs/api-identidad.md).
-
 Google está desactivado hasta configurar `Google:ClientId` y `Google:ClientSecret` como secretos de la API. En Google Cloud, crea un cliente OAuth de tipo web y registra como URI de redirección el valor de `Identidad:OrigenWeb` seguido de `/api/identidad/google/callback`.
 
 Soporte desbloquea una cuenta con el Worker, después de verificar la identidad de la persona:
@@ -111,6 +109,37 @@ Soporte desbloquea una cuenta con el Worker, después de verificar la identidad 
 ```powershell
 dotnet run --project src/FinGenius.Worker -- desbloquear --environment Development --correo persona@example.test --motivo "Cómo se verificó la identidad"
 ```
+
+## Guías para el frontend
+
+- [Identidad y sesión](docs/api-identidad.md)
+- [Integración de Movimientos e Inicio con Next.js](docs/integracion-movimientos.md)
+- [Cuentas y saldos](docs/api-cuentas.md)
+- [Categorías y etiquetas](docs/api-catalogo.md)
+- [Transacciones, filtros e historial](docs/api-transacciones.md)
+
+## Aplicación web
+
+La app de Next.js para Inicio y Movimientos vive en `apps/web`. En desarrollo reenvía las rutas `/api` al backend en `http://127.0.0.1:5080`. Para usar otro origen, define `FINGENIUS_API_ORIGIN` en el entorno de Next.js.
+
+```powershell
+Set-Location apps/web
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Abre `http://localhost:3000`. La API debe estar iniciada y tener las migraciones aplicadas; las pantallas usan la cookie de sesión y no incluyen datos simulados en ejecución.
+
+Las pruebas de Playwright usan datos aislados y simulan la API. Instala los navegadores una vez y luego ejecuta las comprobaciones:
+
+```powershell
+pnpm exec playwright install chromium msedge firefox
+pnpm lint
+pnpm exec tsc --noEmit --incremental false
+pnpm test:e2e
+```
+
+Las pruebas cubren HU06, registro y anulación de HU07, filtros, paginación, tamaño de 1280 px y accesibilidad axe-core en Chrome, Edge y Firefox.
 
 ## Verificación
 

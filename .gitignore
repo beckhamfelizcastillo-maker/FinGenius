@@ -9,4 +9,8 @@ TestResults/
 node_modules/
 .next/
 .cache/
+*.tsbuildinfo
 logs/
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/blob-report/

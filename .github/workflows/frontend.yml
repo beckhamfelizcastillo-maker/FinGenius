@@ -1,0 +1,64 @@
+name: Web · pruebas y accesibilidad
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    name: Next.js, Playwright y axe
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 11.25.0
+          run_install: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Preparar Chrome, Edge y Firefox
+        run: pnpm exec playwright install --with-deps chromium msedge firefox
+
+      - name: Revisar ESLint
+        run: pnpm lint
+
+      - name: Revisar TypeScript
+        run: pnpm exec tsc --noEmit --incremental false
+
+      - name: Compilar la aplicación
+        run: pnpm build
+
+      - name: Ejecutar flujos de HU06 y HU07 con axe
+        run: pnpm test:e2e
+
+      - name: Guardar evidencia de Playwright
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resultados-playwright
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
